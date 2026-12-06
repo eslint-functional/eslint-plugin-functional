@@ -28,8 +28,8 @@ importers:
         version: 1.0.7(typescript@5.9.3)
     devDependencies:
       '@babel/eslint-parser':
-        specifier: 8.0.7
-        version: 8.0.7(@babel/core@7.26.0)(eslint@10.13.0(jiti@2.7.0))
+        specifier: 8.1.5
+        version: 8.1.5(@babel/core@7.26.0)(eslint@10.13.0(jiti@2.7.0))
       '@cspell/dict-cryptocurrencies':
         specifier: 5.0.5
         version: 5.0.5
@@ -217,8 +217,8 @@ packages:
     resolution: {integrity: sha512-i1SLeK+DzNnQ3LL/CswPCa/E5u4lh1k6IAEphON8F+cXt0t9euTshDru0q7/IqMa1PMPz5RnHuHscF8/ZJsStg==}
     engines: {node: '>=6.9.0'}
 
-  '@babel/eslint-parser@8.0.7':
-    resolution: {integrity: sha512-ik5I+U64QuQQPohw0A1wVWPR+vTRYVfWBDLOLc1KwZQ2SKayQLD52DgoB3W/kmwc4MP1E37qh7nZuDD9xsKYcA==}
+  '@babel/eslint-parser@8.1.5':
+    resolution: {integrity: sha512-valPAUdNCdijlV2TcRZeA+d5e1Q4F8yqEX8xNV//Qe11l7QVdiSCq1Pj3Ey874MLzWpYQuWCNwG8TboC3jIDFw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@babel/core': ^8.0.0
@@ -4590,7 +4590,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/eslint-parser@8.0.7(@babel/core@7.26.0)(eslint@10.13.0(jiti@2.7.0))':
+  '@babel/eslint-parser@8.1.5(@babel/core@7.26.0)(eslint@10.13.0(jiti@2.7.0))':
     dependencies:
       '@babel/core': 7.26.0
       eslint: 10.13.0(jiti@2.7.0)
