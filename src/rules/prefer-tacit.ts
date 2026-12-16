@@ -7,6 +7,7 @@ import type {
   RuleFix,
   RuleFixer,
 } from "@typescript-eslint/utils/ts-eslint";
+import type { Node as TSNode } from "typescript";
 
 import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
@@ -102,7 +103,13 @@ const getConstInitializer = (
     : null;
 };
 
-const acceptsForwardedArguments = (
+const observesCall = (node: TSNode, receiverChanges: boolean): boolean =>
+  typescript !== undefined &&
+  ((receiverChanges && node.kind === typescript.SyntaxKind.ThisKeyword) ||
+    (typescript.isIdentifier(node) && node.text === "arguments") ||
+    typescript.forEachChild(node, (child) => observesCall(child, receiverChanges) || undefined) === true);
+
+const canForwardCall = (
   callee: TSESTree.Expression,
   arity: number,
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
@@ -113,26 +120,28 @@ const acceptsForwardedArguments = (
 
   const { isParameter } = typescript;
   const type = getTypeOfNode(callee, context);
+  const receiverChanges = isIdentifier(callee);
   const matchingSignature =
     !type.isUnion() &&
-    type
-      .getCallSignatures()
-      .some(
-        (signature) =>
-          signature.getParameters().length === arity &&
-          signature
-            .getDeclaration()
-            ?.parameters.every(
-              (parameter) =>
-                isParameter(parameter) &&
-                parameter.questionToken === undefined &&
-                parameter.initializer === undefined &&
-                parameter.dotDotDotToken === undefined,
-            ),
+    type.getCallSignatures().some((signature) => {
+      const declaration = signature.getDeclaration();
+      return (
+        signature.getParameters().length === arity &&
+        declaration !== undefined &&
+        (!receiverChanges || signature.thisParameter === undefined) &&
+        declaration.parameters.every(
+          (parameter) =>
+            isParameter(parameter) &&
+            parameter.questionToken === undefined &&
+            parameter.initializer === undefined &&
+            parameter.dotDotDotToken === undefined,
+        ) &&
+        !observesCall(declaration, receiverChanges)
       );
+    });
 
   const initializer = isIdentifier(callee) ? getConstInitializer(callee, context) : null;
-  return matchingSignature && (initializer === null || acceptsForwardedArguments(initializer, arity, context));
+  return matchingSignature && (initializer === null || canForwardCall(initializer, arity, context));
 };
 
 /**
@@ -231,7 +240,7 @@ function getCallDescriptors(
       return isIdentifier(callArg) && isIdentifier(param) && !param.optional && callArg.name === param.name;
     })
   ) {
-    if (acceptsForwardedArguments(caller.callee, caller.arguments.length, context)) {
+    if (canForwardCall(caller.callee, caller.arguments.length, context)) {
       return [
         {
           node,

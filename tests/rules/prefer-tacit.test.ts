@@ -157,6 +157,24 @@ describe(name, () => {
       `);
     });
 
+    it("keeps wrappers that isolate the receiver or arguments object", async () => {
+      await valid(dedent`
+        function count(value: number) { return value + arguments.length; }
+        export const result = [2].map(value => count(value));
+      `);
+
+      await valid(dedent`
+        function count(value: number) { return value + arguments.length; }
+        const alias: (value: number) => number = count;
+        export const result = [2].map(value => alias(value));
+      `);
+
+      await valid(dedent`
+        function f(this: unknown, value: number) { return [typeof this, value]; }
+        export const result = [2].map(value => f(value), {});
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {
