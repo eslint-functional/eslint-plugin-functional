@@ -126,6 +126,7 @@ const observesCall = (node: TSNode, receiverChanges: boolean): boolean =>
 const canForwardCall = (
   callee: TSESTree.Expression,
   arity: number,
+  hasExplicitTypeArguments: boolean,
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
 ): boolean => {
   if (typescript === undefined) {
@@ -144,6 +145,7 @@ const canForwardCall = (
       return (
         signature.getParameters().length === arity &&
         declaration !== undefined &&
+        (hasExplicitTypeArguments || (signature.getTypeParameters()?.length ?? 0) === 0) &&
         (!receiverChanges || signature.thisParameter === undefined) &&
         declaration.parameters.every(
           (parameter) =>
@@ -157,7 +159,9 @@ const canForwardCall = (
     });
 
   const initializer = isIdentifier(callee) ? getConstInitializer(callee, context) : null;
-  return matchingSignature && (initializer === null || canForwardCall(initializer, arity, context));
+  return (
+    matchingSignature && (initializer === null || canForwardCall(initializer, arity, hasExplicitTypeArguments, context))
+  );
 };
 
 /**
@@ -238,7 +242,7 @@ function getCallDescriptors(
       return isIdentifier(callArg) && isIdentifier(param) && !param.optional && callArg.name === param.name;
     })
   ) {
-    if (canForwardCall(caller.callee, caller.arguments.length, context)) {
+    if (canForwardCall(caller.callee, caller.arguments.length, caller.typeArguments !== undefined, context)) {
       return [
         {
           node,

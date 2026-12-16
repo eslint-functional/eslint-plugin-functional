@@ -231,6 +231,14 @@ describe(name, () => {
       `);
     });
 
+    it("keeps wrappers that infer type arguments for the call", async () => {
+      await valid(dedent`
+        declare function decode<T>(value: string): T;
+        const values = ['a'].map((value): string => decode(value));
+        export const result = values[0].toUpperCase();
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {
