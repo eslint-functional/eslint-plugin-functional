@@ -175,6 +175,15 @@ describe(name, () => {
       `);
     });
 
+    it("keeps the overload selected by the wrapper", async () => {
+      await valid(dedent`
+        function f(value: number): number;
+        function f(value: string): string;
+        function f(value: number | string) { return value; }
+        export const result = [2].map(value => f(value));
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {

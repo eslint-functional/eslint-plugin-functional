@@ -120,10 +120,12 @@ const canForwardCall = (
 
   const { isParameter } = typescript;
   const type = getTypeOfNode(callee, context);
+  const signatures = type.getCallSignatures();
   const receiverChanges = isIdentifier(callee);
   const matchingSignature =
     !type.isUnion() &&
-    type.getCallSignatures().some((signature) => {
+    signatures.length === 1 &&
+    signatures.every((signature) => {
       const declaration = signature.getDeclaration();
       return (
         signature.getParameters().length === arity &&
