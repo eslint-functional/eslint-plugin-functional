@@ -73,7 +73,8 @@ type Options = {
 
 ### `checkMemberExpressions`
 
-If `true`, calls of member expressions are checked as well.
+If `true`, the rule also checks calls to readonly named properties on stable receivers and
+non-stateful regular expression literals passed to `test`. The suggestion binds the receiver.
 If `false`, only calls of identifiers are checked.
 
 #### ❌ Incorrect
@@ -83,7 +84,7 @@ If `false`, only calls of identifiers are checked.
 ```ts
 /* eslint functional/prefer-tacit: ["error", { "checkMemberExpressions": true }] */
 
-const bar = {
+const bar: { readonly f: (x: number) => number } = {
   f(x) {
     return x + 1;
   },
@@ -97,7 +98,7 @@ const foo = [1, 2, 3].map((x) => bar.f(x));
 ```ts
 /* eslint functional/prefer-tacit: ["error", { "checkMemberExpressions": true }] */
 
-const bar = {
+const bar: { readonly f: (x: number) => number } = {
   f(x) {
     return x + 1;
   },

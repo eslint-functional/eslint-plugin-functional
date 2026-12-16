@@ -18,8 +18,8 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              58,
-              79,
+              70,
+              91,
             ],
             "text": "a.b.bind(a)",
           },
@@ -28,7 +28,7 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
       ],
     },
   ],
-  "output": "declare const a: { b(arg: string): string; };
+  "output": "declare const a: { readonly b: (arg: string) => string };
 const foo = (x: string) => a.b(x);",
   "steps": [
     {
@@ -48,8 +48,8 @@ const foo = (x: string) => a.b(x);",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  58,
-                  79,
+                  70,
+                  91,
                 ],
                 "text": "a.b.bind(a)",
               },
@@ -58,7 +58,7 @@ const foo = (x: string) => a.b(x);",
           ],
         },
       ],
-      "output": "declare const a: { b(arg: string): string; };
+      "output": "declare const a: { readonly b: (arg: string) => string };
 const foo = (x: string) => a.b(x);",
     },
   ],

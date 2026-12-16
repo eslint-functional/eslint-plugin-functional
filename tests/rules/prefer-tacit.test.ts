@@ -267,13 +267,42 @@ describe(name, () => {
       `);
     });
 
+    it("avoids capturing a mutable member or stateful receiver", async () => {
+      await valid({
+        code: dedent`
+          export const result = ["a", "a"].map(value => /a/g.test(value));
+        `,
+        options: [{ checkMemberExpressions: true }],
+      });
+
+      await valid({
+        code: dedent`
+          const box = { offset: 1, f(value: number) { return this.offset + value; } };
+          const callback = (value: number) => box.f(value);
+          box.f = value => value * 2;
+          export const result = callback(3);
+        `,
+        options: [{ checkMemberExpressions: true }],
+      });
+    });
+
+    it("keeps the receiver when calling a method with type arguments", async () => {
+      await valid({
+        code: dedent`
+          const box = { base: 1, f<T>(value: T) { return [this.base, value]; } };
+          export const result = [2].map(value => box.f<number>(value));
+        `,
+        options: [{ checkMemberExpressions: true }],
+      });
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {
           await valid({
             code: dedent`
-              declare const a: { b(arg: string): string; };
-              function foo(x) { return a.b(x); }
+              declare const a: { readonly b: (arg: string) => string };
+              const foo = (x: string) => a.b(x);
             `,
             options: [{ checkMemberExpressions: false }],
           });
@@ -289,7 +318,7 @@ describe(name, () => {
         it("report member expressions when enabled", async () => {
           const invalidResult1 = await invalid({
             code: dedent`
-              declare const a: { b(arg: string): string; };
+              declare const a: { readonly b: (arg: string) => string };
               const foo = (x: string) => a.b(x);
             `,
             options: [{ checkMemberExpressions: true }],

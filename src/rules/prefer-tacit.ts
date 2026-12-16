@@ -10,6 +10,7 @@ import type {
 } from "@typescript-eslint/utils/ts-eslint";
 import type { Node as TSNode } from "typescript";
 
+import tsApiUtils from "#/conditional-imports/ts-api-utils";
 import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
 import type { ESFunction } from "#/utils/node-types";
@@ -115,6 +116,42 @@ const isStableReference = (
       definition.type !== "Parameter" &&
       (definition.type !== "Variable" || definition.node.range[1] <= identifier.range[0]) &&
       variable?.references.every((reference) => !reference.isWrite() || reference.init === true) === true)
+  );
+};
+
+const canBindMember = (
+  member: TSESTree.MemberExpression,
+  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
+): boolean => {
+  if (
+    typescript === undefined ||
+    tsApiUtils === undefined ||
+    member.computed ||
+    member.optional ||
+    !isIdentifier(member.property)
+  ) {
+    return false;
+  }
+
+  const { object, property } = member;
+  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
+  const receiver = esTreeNodeToTSNodeMap.get(object);
+  if (typescript.isRegularExpressionLiteral(receiver)) {
+    const flags = new Set(receiver.text.slice(receiver.text.lastIndexOf("/") + 1));
+    return property.name === "test" && !flags.has("g") && !flags.has("y");
+  }
+
+  if (!isIdentifier(object) || !isStableReference(object, context)) {
+    return false;
+  }
+
+  const type = getTypeOfNode(object, context);
+  const symbol = type.getProperty(property.name);
+  const checker = program.getTypeChecker();
+  return (
+    symbol !== undefined &&
+    symbol.getDeclarations()?.some(typescript.isAccessor) === false &&
+    tsApiUtils.isPropertyReadonlyInType(type, symbol.getEscapedName(), checker)
   );
 };
 
@@ -274,7 +311,16 @@ function getCallDescriptors(
 ): Array<ReportDescriptor<keyof typeof errorMessages>> {
   const [{ checkMemberExpressions }] = options;
 
-  if (!isIdentifier(caller.callee) && !(checkMemberExpressions && isMemberExpression(caller.callee))) {
+  if (
+    !isIdentifier(caller.callee) &&
+    !(
+      checkMemberExpressions &&
+      caller.typeArguments === undefined &&
+      !caller.optional &&
+      isMemberExpression(caller.callee) &&
+      canBindMember(caller.callee, context)
+    )
+  ) {
     return [];
   }
 
