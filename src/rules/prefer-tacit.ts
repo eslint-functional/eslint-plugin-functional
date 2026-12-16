@@ -102,6 +102,21 @@ const getConstInitializer = (
     : null;
 };
 
+const isStableReference = (
+  identifier: TSESTree.Identifier,
+  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
+): boolean => {
+  const variable = ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
+  const [definition] = variable?.defs ?? [];
+  return (
+    definition === undefined ||
+    (definition.type !== "ImportBinding" &&
+      definition.type !== "Parameter" &&
+      (definition.type !== "Variable" || definition.node.range[1] <= identifier.range[0]) &&
+      variable?.references.every((reference) => !reference.isWrite() || reference.init === true) === true)
+  );
+};
+
 const observesCall = (node: TSNode, receiverChanges: boolean): boolean =>
   typescript !== undefined &&
   ((receiverChanges && node.kind === typescript.SyntaxKind.ThisKeyword) ||
@@ -216,6 +231,7 @@ function getCallDescriptors(
   }
 
   if (
+    (!isIdentifier(caller.callee) || isStableReference(caller.callee, context)) &&
     node.params.length === caller.arguments.length &&
     node.params.every((param, index) => {
       const callArg = caller.arguments[index]!;

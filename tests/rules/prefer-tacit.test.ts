@@ -197,6 +197,40 @@ describe(name, () => {
       `);
     });
 
+    it("keeps wrappers around references read at call time", async () => {
+      await valid(dedent`
+        import { isAbsolute } from "node:path";
+        export const callback = (value: string) => isAbsolute(value);
+      `);
+
+      await valid(dedent`
+        function capture(fn: (value: number) => number) {
+          const callback = (value: number) => fn(value);
+          fn = value => value * 2;
+          return callback;
+        }
+        export const result = capture(value => value)(2);
+      `);
+
+      await valid(dedent`
+        function apply(fn: (value: number) => number) { return [2].map(value => fn(value)); }
+        export const result = apply((value, extra = 9) => value + extra);
+      `);
+
+      await valid(dedent`
+        const callback = (value: number) => f(value);
+        const f = (value: number) => value * 2;
+        export const result = callback(2);
+      `);
+
+      await valid(dedent`
+        let f = (value: number) => value;
+        const callback = (value: number) => f(value);
+        f = value => value * 2;
+        export const result = callback(2);
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {
