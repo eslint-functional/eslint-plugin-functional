@@ -239,6 +239,34 @@ describe(name, () => {
       `);
     });
 
+    it("keeps wrappers that change the inferred callback type", async () => {
+      await valid(dedent`
+        function id<T>(value: T): T { return value; }
+        export const values = [2].map((value): number | string => id<number>(value));
+        values.push('x');
+      `);
+
+      await valid(dedent`
+        function f(value: number) { return value; }
+        export const values = [2].map((value): number | string => f(value));
+        values.push('x');
+      `);
+
+      await valid(dedent`
+        function f(value: unknown): value is string { return typeof value === 'string'; }
+        const callback = (value: unknown): boolean => f(value);
+        const result = [1, 'x'].filter(callback);
+        result.push(2);
+        export { result };
+      `);
+
+      await valid(dedent`
+        declare function collect<T>(fn: (value: T) => string): T;
+        function describe(value: string | number) { return value.toString(); }
+        export const result = collect((value: string) => describe(value)).toUpperCase();
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {

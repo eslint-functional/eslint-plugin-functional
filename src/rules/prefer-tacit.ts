@@ -1,4 +1,5 @@
 import { ASTUtils, TSESTree } from "@typescript-eslint/utils";
+import { getParserServices } from "@typescript-eslint/utils/eslint-utils";
 import type { JSONSchema4 } from "@typescript-eslint/utils/json-schema";
 import type {
   ReportDescriptor,
@@ -164,6 +165,49 @@ const canForwardCall = (
   );
 };
 
+const preservesWrapperType = (
+  node: ESFunction,
+  caller: TSESTree.CallExpression,
+  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
+): boolean => {
+  if (typescript === undefined) {
+    return false;
+  }
+
+  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
+  const tsWrapper = esTreeNodeToTSNodeMap.get(node);
+  const tsCall = esTreeNodeToTSNodeMap.get(caller);
+
+  if (!typescript.isFunctionLike(tsWrapper) || !typescript.isCallExpression(tsCall)) {
+    return false;
+  }
+
+  const checker = program.getTypeChecker();
+  const wrapper = checker.getSignatureFromDeclaration(tsWrapper);
+  const target = checker.getResolvedSignature(tsCall);
+  if (wrapper === undefined || wrapper.getReturnType() !== target?.getReturnType()) {
+    return false;
+  }
+
+  const wrapperPredicate = checker.getTypePredicateOfSignature(wrapper);
+  const targetPredicate = checker.getTypePredicateOfSignature(target);
+  const targetParameters = target.getParameters();
+  return (
+    wrapperPredicate?.kind === targetPredicate?.kind &&
+    wrapperPredicate?.type === targetPredicate?.type &&
+    wrapperPredicate?.parameterIndex === targetPredicate?.parameterIndex &&
+    wrapper.getParameters().every((parameter, index) => {
+      const targetParameter = targetParameters[index];
+      return (
+        tsWrapper.parameters[index]?.type === undefined ||
+        (targetParameter !== undefined &&
+          checker.getTypeOfSymbolAtLocation(parameter, tsWrapper) ===
+            checker.getTypeOfSymbolAtLocation(targetParameter, tsCall.expression))
+      );
+    })
+  );
+};
+
 /**
  * Is the given node a direct child of a getter.
  */
@@ -242,7 +286,10 @@ function getCallDescriptors(
       return isIdentifier(callArg) && isIdentifier(param) && !param.optional && callArg.name === param.name;
     })
   ) {
-    if (canForwardCall(caller.callee, caller.arguments.length, caller.typeArguments !== undefined, context)) {
+    if (
+      canForwardCall(caller.callee, caller.arguments.length, caller.typeArguments !== undefined, context) &&
+      preservesWrapperType(node, caller, context)
+    ) {
       return [
         {
           node,
