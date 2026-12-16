@@ -5,8 +5,8 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
   "fixed": false,
   "messages": [
     {
-      "column": 1,
-      "endColumn": 35,
+      "column": 13,
+      "endColumn": 34,
       "endLine": 2,
       "line": 2,
       "message": "Potentially unnecessary function wrapper.",
@@ -18,10 +18,10 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              46,
-              80,
+              58,
+              79,
             ],
-            "text": "const foo = a.b.bind(a);",
+            "text": "a.b.bind(a)",
           },
           "messageId": "genericSuggestion",
         },
@@ -29,14 +29,14 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
     },
   ],
   "output": "declare const a: { b(arg: string): string; };
-function foo(x) { return a.b(x); }",
+const foo = (x: string) => a.b(x);",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 1,
-          "endColumn": 35,
+          "column": 13,
+          "endColumn": 34,
           "endLine": 2,
           "line": 2,
           "message": "Potentially unnecessary function wrapper.",
@@ -48,10 +48,10 @@ function foo(x) { return a.b(x); }",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  46,
-                  80,
+                  58,
+                  79,
                 ],
-                "text": "const foo = a.b.bind(a);",
+                "text": "a.b.bind(a)",
               },
               "messageId": "genericSuggestion",
             },
@@ -59,7 +59,7 @@ function foo(x) { return a.b(x); }",
         },
       ],
       "output": "declare const a: { b(arg: string): string; };
-function foo(x) { return a.b(x); }",
+const foo = (x: string) => a.b(x);",
     },
   ],
 }
@@ -133,8 +133,8 @@ exports[`prefer-tacit > typescript > reports functions that are just instantiati
   "fixed": false,
   "messages": [
     {
-      "column": 1,
-      "endColumn": 41,
+      "column": 13,
+      "endColumn": 40,
       "endLine": 2,
       "line": 2,
       "message": "Potentially unnecessary function wrapper.",
@@ -146,25 +146,25 @@ exports[`prefer-tacit > typescript > reports functions that are just instantiati
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              26,
-              66,
+              49,
+              76,
             ],
-            "text": "const foo = f<number>;",
+            "text": "f<number>",
           },
           "messageId": "genericSuggestion",
         },
       ],
     },
   ],
-  "output": "function f<T>(x: T): T {}
-function foo(x) { return f<number>(x); }",
+  "output": "function f<T>(x: T): T { return x; }
+const foo = (x: number) => f<number>(x);",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 1,
-          "endColumn": 41,
+          "column": 13,
+          "endColumn": 40,
           "endLine": 2,
           "line": 2,
           "message": "Potentially unnecessary function wrapper.",
@@ -176,18 +176,18 @@ function foo(x) { return f<number>(x); }",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  26,
-                  66,
+                  49,
+                  76,
                 ],
-                "text": "const foo = f<number>;",
+                "text": "f<number>",
               },
               "messageId": "genericSuggestion",
             },
           ],
         },
       ],
-      "output": "function f<T>(x: T): T {}
-function foo(x) { return f<number>(x); }",
+      "output": "function f<T>(x: T): T { return x; }
+const foo = (x: number) => f<number>(x);",
     },
   ],
 }

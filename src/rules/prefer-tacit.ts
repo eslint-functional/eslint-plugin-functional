@@ -13,7 +13,6 @@ import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
 import type { ESFunction } from "#/utils/node-types";
 import { type NamedCreateRuleCustomMeta, type Rule, type RuleResult, createRule, getTypeOfNode } from "#/utils/rule";
-import { isNested } from "#/utils/tree";
 import {
   isBlockStatement,
   isCallExpression,
@@ -166,7 +165,7 @@ function fixFunctionCallToReference(
   fixer: RuleFixer,
   node: ESFunction,
   caller: TSESTree.CallExpression,
-): RuleFix[] | null {
+): RuleFix[] {
   // Fix to Instantiation Expression.
   if (caller.typeArguments !== undefined && caller.typeArguments.params.length > 0) {
     return [
@@ -196,26 +195,7 @@ function buildSuggestions(
   return [
     {
       messageId: "genericSuggestion",
-      fix: (fixer) => {
-        const functionCallToReference = fixFunctionCallToReference(context, fixer, node, caller);
-        if (functionCallToReference === null) {
-          return null;
-        }
-
-        if (node.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration && !isNested(node)) {
-          if (node.id === null) {
-            return null;
-          }
-
-          return [
-            fixer.insertTextBefore(node as TSESTree.Node, `const ${node.id.name} = `),
-            fixer.insertTextAfter(node as TSESTree.Node, `;`),
-            ...functionCallToReference,
-          ];
-        }
-
-        return functionCallToReference;
-      },
+      fix: (fixer) => fixFunctionCallToReference(context, fixer, node, caller),
     },
   ];
 }
@@ -320,7 +300,6 @@ export const rule: Rule<keyof typeof errorMessages, RawOptions> = createRule<key
   meta,
   defaultOptions,
   {
-    FunctionDeclaration: checkFunction,
     FunctionExpression: checkFunction,
     ArrowFunctionExpression: checkFunction,
   },

@@ -36,8 +36,8 @@ describe(name, () => {
     it("reports functions that are just instantiations", async () => {
       const invalidResult = await invalid({
         code: dedent`
-          function f<T>(x: T): T {}
-          function foo(x) { return f<number>(x); }
+          function f<T>(x: T): T { return x; }
+          const foo = (x: number) => f<number>(x);
         `,
         errors: ["generic"],
       });
@@ -184,6 +184,19 @@ describe(name, () => {
       `);
     });
 
+    it("keeps hoisted and exported function declarations", async () => {
+      await valid(dedent`
+        function double(value: number) { return value * 2; }
+        export const result = callback(3);
+        function callback(value: number) { return double(value); }
+      `);
+
+      await valid(dedent`
+        function double(value: number) { return value * 2; }
+        export function callback(value: number) { return double(value); }
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {
@@ -207,7 +220,7 @@ describe(name, () => {
           const invalidResult1 = await invalid({
             code: dedent`
               declare const a: { b(arg: string): string; };
-              function foo(x) { return a.b(x); }
+              const foo = (x: string) => a.b(x);
             `,
             options: [{ checkMemberExpressions: true }],
             errors: ["generic"],
