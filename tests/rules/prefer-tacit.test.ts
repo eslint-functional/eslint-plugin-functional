@@ -296,6 +296,24 @@ describe(name, () => {
       });
     });
 
+    it("keeps the wrapper callable surface", async () => {
+      await valid(dedent`
+        const f = (value: unknown) => typeof value;
+        const callback = <T>(value: T) => f(value);
+        export const result = callback<number>(2);
+      `);
+
+      await valid(dedent`
+        interface Converter {
+          (value: number): number;
+          new (value: number): { value: number };
+        }
+        declare const convert: Converter;
+        const callback = (value: number) => convert(value);
+        export const plain: typeof callback extends (new (value: number) => unknown) ? false : true = true;
+      `);
+    });
+
     describe("options", () => {
       describe("checkMemberExpressions", () => {
         it("doesn't report member expressions when disabled", async () => {

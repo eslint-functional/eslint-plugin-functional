@@ -177,6 +177,7 @@ const canForwardCall = (
   const receiverChanges = isIdentifier(callee);
   const matchingSignature =
     !type.isUnion() &&
+    type.getConstructSignatures().length === 0 &&
     signatures.length === 1 &&
     signatures.every((signature) => {
       const declaration = signature.getDeclaration();
@@ -391,7 +392,7 @@ function checkFunction(
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
   options: RawOptions,
 ): RuleResult<keyof typeof errorMessages, RawOptions> {
-  if (isDirectChildOfGetter(node)) {
+  if (node.typeParameters !== undefined || isDirectChildOfGetter(node)) {
     return {
       context,
       descriptors: [],
