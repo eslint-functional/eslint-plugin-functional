@@ -26,7 +26,7 @@ describe(name, () => {
 
       const invalidResult2 = await invalid({
         code: dedent`
-          const foo = [1, 2, 3].map(x => Boolean(x));
+          const foo = ["a", "b"].map(x => encodeURIComponent(x));
         `,
         errors: ["generic"],
       });
@@ -111,6 +111,49 @@ describe(name, () => {
             },
           };
         };
+      `);
+    });
+
+    it("keeps wrappers that change the accepted arguments", async () => {
+      await valid(dedent`
+        function f(value?: number) { return value ?? 1; }
+        const callback = (value: number) => f(value);
+        export const required: undefined extends Parameters<typeof callback>[0] ? false : true = true;
+      `);
+
+      await valid(dedent`
+        function f(value = 9) { return value; }
+        const callback = (value: number) => f(value);
+        export const result = callback.length;
+      `);
+
+      await valid(dedent`
+        function count(...values: readonly unknown[]) { return values.length; }
+        export const result = [2].map(value => count(value));
+      `);
+
+      await valid(dedent`
+        function f(value: number, extra?: number) { return extra ?? value; }
+        const alias: (value: number) => number = f;
+        const next = alias;
+        export const result = [2].map(value => next(value));
+      `);
+
+      await valid(dedent`
+        const f: (value: number) => number = (value, extra = 9) => value + extra;
+        export const result = [2].map(value => f(value));
+      `);
+
+      await valid(dedent`
+        function count(...values: readonly number[]) { return values.length; }
+        const alias: (value: number) => number = count;
+        export const result = [2].map(value => alias(value));
+      `);
+
+      await valid(dedent`
+        function f(value: number | undefined) { return value; }
+        const callback = (value?: number) => f(value);
+        export const result = callback();
       `);
     });
 

@@ -1,4 +1,4 @@
-import { TSESTree } from "@typescript-eslint/utils";
+import { ASTUtils, TSESTree } from "@typescript-eslint/utils";
 import type { JSONSchema4 } from "@typescript-eslint/utils/json-schema";
 import type {
   ReportDescriptor,
@@ -7,18 +7,11 @@ import type {
   RuleFix,
   RuleFixer,
 } from "@typescript-eslint/utils/ts-eslint";
-import type { Type } from "typescript";
 
+import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
 import type { ESFunction } from "#/utils/node-types";
-import {
-  type NamedCreateRuleCustomMeta,
-  type Rule,
-  type RuleResult,
-  createRule,
-  getTypeOfNode,
-  getTypeOfTSNode,
-} from "#/utils/rule";
+import { type NamedCreateRuleCustomMeta, type Rule, type RuleResult, createRule, getTypeOfNode } from "#/utils/rule";
 import { isNested } from "#/utils/tree";
 import {
   isBlockStatement,
@@ -96,27 +89,51 @@ const meta: NamedCreateRuleCustomMeta<keyof typeof errorMessages, RawOptions> = 
   schema,
 };
 
-/**
- * From the callee's type, does it follow that the caller violates this rule.
- */
-function isCallerViolation(
-  caller: TSESTree.CallExpression,
-  calleeType: Type,
+const getConstInitializer = (
+  identifier: TSESTree.Identifier,
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
-): boolean {
-  if ((calleeType.symbol as unknown) === undefined) {
+): TSESTree.Expression | null => {
+  const variable = ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
+  const [definition] = variable?.defs ?? [];
+  return definition?.type === "Variable" &&
+    definition.parent.kind === "const" &&
+    definition.node.range[1] <= identifier.range[0]
+    ? definition.node.init
+    : null;
+};
+
+const acceptsForwardedArguments = (
+  callee: TSESTree.Expression,
+  arity: number,
+  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
+): boolean => {
+  if (typescript === undefined) {
     return false;
   }
-  const tsDeclaration = calleeType.symbol.valueDeclaration ?? calleeType.symbol.declarations?.[0];
 
-  if (tsDeclaration === undefined) {
-    return false;
-  }
+  const { isParameter } = typescript;
+  const type = getTypeOfNode(callee, context);
+  const matchingSignature =
+    !type.isUnion() &&
+    type
+      .getCallSignatures()
+      .some(
+        (signature) =>
+          signature.getParameters().length === arity &&
+          signature
+            .getDeclaration()
+            ?.parameters.every(
+              (parameter) =>
+                isParameter(parameter) &&
+                parameter.questionToken === undefined &&
+                parameter.initializer === undefined &&
+                parameter.dotDotDotToken === undefined,
+            ),
+      );
 
-  return getTypeOfTSNode(tsDeclaration, context)
-    .getCallSignatures()
-    .some((signature) => signature.parameters.length === caller.arguments.length);
-}
+  const initializer = isIdentifier(callee) ? getConstInitializer(callee, context) : null;
+  return matchingSignature && (initializer === null || acceptsForwardedArguments(initializer, arity, context));
+};
 
 /**
  * Is the given node a direct child of a getter.
@@ -211,12 +228,10 @@ function getCallDescriptors(
     node.params.length === caller.arguments.length &&
     node.params.every((param, index) => {
       const callArg = caller.arguments[index]!;
-      return isIdentifier(callArg) && isIdentifier(param) && callArg.name === param.name;
+      return isIdentifier(callArg) && isIdentifier(param) && !param.optional && callArg.name === param.name;
     })
   ) {
-    const calleeType = getTypeOfNode(caller.callee, context);
-
-    if (calleeType !== null && isCallerViolation(caller, calleeType, context)) {
+    if (acceptsForwardedArguments(caller.callee, caller.arguments.length, context)) {
       return [
         {
           node,

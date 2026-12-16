@@ -263,8 +263,8 @@ exports[`prefer-tacit > typescript > reports functions that can "safely" be chan
   "fixed": false,
   "messages": [
     {
-      "column": 27,
-      "endColumn": 42,
+      "column": 28,
+      "endColumn": 54,
       "endLine": 1,
       "line": 1,
       "message": "Potentially unnecessary function wrapper.",
@@ -276,24 +276,24 @@ exports[`prefer-tacit > typescript > reports functions that can "safely" be chan
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              26,
-              41,
+              27,
+              53,
             ],
-            "text": "Boolean",
+            "text": "encodeURIComponent",
           },
           "messageId": "genericSuggestion",
         },
       ],
     },
   ],
-  "output": "const foo = [1, 2, 3].map(x => Boolean(x));",
+  "output": "const foo = ["a", "b"].map(x => encodeURIComponent(x));",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 27,
-          "endColumn": 42,
+          "column": 28,
+          "endColumn": 54,
           "endLine": 1,
           "line": 1,
           "message": "Potentially unnecessary function wrapper.",
@@ -305,17 +305,17 @@ exports[`prefer-tacit > typescript > reports functions that can "safely" be chan
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  26,
-                  41,
+                  27,
+                  53,
                 ],
-                "text": "Boolean",
+                "text": "encodeURIComponent",
               },
               "messageId": "genericSuggestion",
             },
           ],
         },
       ],
-      "output": "const foo = [1, 2, 3].map(x => Boolean(x));",
+      "output": "const foo = ["a", "b"].map(x => encodeURIComponent(x));",
     },
   ],
 }
