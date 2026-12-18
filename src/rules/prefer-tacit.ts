@@ -580,6 +580,15 @@ const preservesWrapperType = (
   );
 };
 
+const removesSuppression = (node: ESFunction, callee: TSESTree.CallExpression["callee"], context: Context): boolean =>
+  context.sourceCode
+    .getCommentsInside(node)
+    .some(
+      ({ range: [start, end], value }) =>
+        (start < callee.range[0] || end > callee.range[1]) &&
+        /^[\s*/]*(?:@ts-(?:expect-error|ignore|nocheck)|eslint-disable)\b/mu.test(value),
+    );
+
 const isMethodOrAccessor = (node: ESFunction): boolean =>
   node.type === TSESTree.AST_NODE_TYPES.FunctionExpression &&
   (node.parent?.type === TSESTree.AST_NODE_TYPES.MethodDefinition ||
@@ -664,6 +673,7 @@ function getCallDescriptors(
         caller.typeArguments !== undefined,
         context,
       ) &&
+      !removesSuppression(node, caller.callee, context) &&
       preservesWrapperType(node, caller, context)
     ) {
       return [

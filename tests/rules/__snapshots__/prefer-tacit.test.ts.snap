@@ -700,6 +700,71 @@ export const result = pick(1);",
 }
 `;
 
+exports[`prefer-tacit > typescript > reports a wrapper when the suggestion preserves the suppression in its callee 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 31,
+      "endColumn": 62,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              78,
+              109,
+            ],
+            "text": "box /* @ts-ignore */ .f.bind(box)",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const box = { f(x: number) { return x * 2; } };
+export const result = [1].map(x => box /* @ts-ignore */ .f(x));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 31,
+          "endColumn": 62,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  78,
+                  109,
+                ],
+                "text": "box /* @ts-ignore */ .f.bind(box)",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const box = { f(x: number) { return x * 2; } };
+export const result = [1].map(x => box /* @ts-ignore */ .f(x));",
+    },
+  ],
+}
+`;
+
 exports[`prefer-tacit > typescript > reports ambient functions and consts with a compatible declaration 1`] = `
 {
   "fixed": false,

@@ -59,7 +59,7 @@ const evaluateResult = async (code: string, bindings: Readonly<Record<string, un
   }
 };
 
-const checkTypes = (code: string): void => {
+const getTypeDiagnostics = (code: string) => {
   const fileName = "prefer-tacit-rewrite.ts";
   const options: CompilerOptions = {
     strict: true,
@@ -76,9 +76,13 @@ const checkTypes = (code: string): void => {
         ? createSourceFile(path, code, version)
         : host.getSourceFile(path, version, onError, shouldCreateNewSourceFile),
   });
-  expect(
-    getPreEmitDiagnostics(program).map(({ messageText }) => flattenDiagnosticMessageText(messageText, "\n")),
-  ).toEqual([]);
+  return getPreEmitDiagnostics(program);
+};
+
+const checkTypes = (code: string): void => {
+  expect(getTypeDiagnostics(code).map(({ messageText }) => flattenDiagnosticMessageText(messageText, "\n"))).toEqual(
+    [],
+  );
 };
 
 describe(name, () => {
@@ -116,6 +120,51 @@ describe(name, () => {
         }),
       );
     };
+
+    it.each(["expression", "block"])("keeps a TypeScript suppression in the %s body", async (bodyKind) => {
+      const call = dedent`
+        f(
+          // @ts-expect-error number is not a string
+          x
+        )
+      `;
+      const body = bodyKind === "block" ? `{ return ${call}; }` : call;
+      const program = (callback: string) => dedent`
+        function f(x: string) { return typeof x; }
+        export const result = [1].map(${callback});
+      `;
+      const code = program(`x => ${body}`);
+      await valid(code);
+      checkTypes(code);
+      expect(getTypeDiagnostics(program("f")).map(({ code: diagnosticCode }) => diagnosticCode)).toEqual([2345]);
+    });
+
+    it.each(["@ts-ignore", "@ts-nocheck", "eslint-disable", "eslint-disable-line", "eslint-disable-next-line"])(
+      "keeps a wrapper containing %s",
+      async (directive) => {
+        await valid({
+          code: dedent`
+            function f(x: number) { return x * 2; }
+            export const result = [1].map(x => {
+              /* ${directive} */
+              return f(x);
+            });
+          `,
+          linterOptions: { reportUnusedDisableDirectives: "off" },
+        });
+      },
+    );
+
+    it("reports a wrapper when the suggestion preserves the suppression in its callee", async () => {
+      await checkRewrite({
+        code: dedent`
+          const box = { f(x: number) { return x * 2; } };
+          export const result = [1].map(x => box /* @ts-ignore */ .f(x));
+        `,
+        errors: ["generic"],
+        options: [{ checkMemberExpressions: true }],
+      });
+    });
 
     it("reports visible functions and const aliases", async () => {
       await checkRewrite({

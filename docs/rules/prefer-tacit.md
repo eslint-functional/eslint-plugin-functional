@@ -66,6 +66,8 @@ skips those bindings when they are declared directly in a different switch case.
 either situation, the wrapper may be created before the binding is initialized. The rule
 leaves method and accessor declarations in place.
 
+The rule skips rewrites that would remove a TypeScript or ESLint suppression directive.
+
 The rule does not analyze code executed by direct `eval`, such as
 `eval("arguments.length")` in a callee. A rewrite changes the function's identity
 and can change its `.name`, `.prototype`, and whether it can be called with `new`. Replacing
