@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { isNativeError } from "node:util/types";
 import { runInNewContext } from "node:vm";
 
@@ -39,7 +40,7 @@ const resolveResult = async (value: unknown): Promise<unknown> => {
   return resolved;
 };
 
-const evaluateResult = async (code: string): Promise<Outcome> => {
+const evaluateResult = async (code: string, bindings: Readonly<Record<string, unknown>> = {}): Promise<Outcome> => {
   const { outputText } = transpileModule(code, {
     compilerOptions: {
       module: ModuleKind.CommonJS,
@@ -47,7 +48,11 @@ const evaluateResult = async (code: string): Promise<Outcome> => {
     },
   });
   try {
-    const result: unknown = runInNewContext(`${outputText}\nexports.result;`, { exports: {} });
+    const result: unknown = runInNewContext(`${outputText}\nexports.result;`, {
+      exports: {},
+      require: createRequire(import.meta.url),
+      ...bindings,
+    });
     return { ok: true, value: await resolveResult(result) };
   } catch (error) {
     return { error: isNativeError(error) ? `${error.name}: ${error.message}` : String(error) };
@@ -60,7 +65,8 @@ const checkTypes = (code: string): void => {
     strict: true,
     noEmit: true,
     target: ScriptTarget.ESNext,
-    types: [],
+    module: ModuleKind.NodeNext,
+    types: ["node"],
   };
   const host = createCompilerHost(options);
   const program = createProgram([fileName], options, {
@@ -83,7 +89,10 @@ describe(name, () => {
       configs: typescriptConfig,
     });
 
-    const checkRewrite = async (testCase: Exclude<Parameters<typeof invalid>[0], string>) => {
+    const checkRewrite = async (
+      testCase: Exclude<Parameters<typeof invalid>[0], string>,
+      bindings?: Readonly<Record<string, unknown>>,
+    ) => {
       const { testcase, result } = await invalid(testCase);
       const { code } = testcase;
       expect(result).toMatchSnapshot();
@@ -96,14 +105,14 @@ describe(name, () => {
       const rewrites = result.fixed ? [result.output, ...suggestions] : suggestions;
       expect(rewrites.length).toBeGreaterThan(0);
 
-      const original = await evaluateResult(code);
+      const original = await evaluateResult(code, bindings);
       if ("ok" in original) {
         expect(original.value).toBeDefined();
       }
       await Promise.all(
         rewrites.map(async (rewrite) => {
           checkTypes(rewrite);
-          expect(await evaluateResult(rewrite)).toEqual(original);
+          expect(await evaluateResult(rewrite, bindings)).toEqual(original);
         }),
       );
     };
@@ -128,7 +137,7 @@ describe(name, () => {
       });
     });
 
-    it("keeps the Boolean wrapper because the implementation is built-in", async () => {
+    it("keeps the Boolean wrapper because Boolean also has a construct signature", async () => {
       await valid(dedent`
         const foo = [1, 2, 3].map(x => Boolean(x));
       `);
@@ -404,10 +413,107 @@ describe(name, () => {
       `);
     });
 
-    it("keeps wrappers around declarations without a local implementation", async () => {
+    it("reports built-ins with a compatible declaration", async () => {
+      await checkRewrite({
+        code: dedent`
+          export const result = [1, NaN].map(v => isNaN(v));
+        `,
+        errors: ["generic"],
+      });
+      await checkRewrite({
+        code: dedent`
+          export const result = ["a b", "a/b"].map(v => encodeURIComponent(v));
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("reports ambient functions and consts with a compatible declaration", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            declare function f(value: number): number;
+            export const result = [1, 3].map(value => f(value));
+          `,
+          errors: ["generic"],
+        },
+        { f: (value: number) => value * 2 },
+      );
+      await checkRewrite(
+        {
+          code: dedent`
+            declare const f: (this: void, value: number) => number;
+            export const result = [1, 3].map(value => f(value));
+          `,
+          errors: ["generic"],
+        },
+        { f: (value: number) => value * 2 },
+      );
+    });
+
+    it("reports imports resolved to declarations", async () => {
+      await checkRewrite({
+        code: dedent`
+          import { isAbsolute } from "node:path";
+          export const result = ["/a", "a"].map(value => isAbsolute(value));
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("keeps wrappers around imports resolved to source", async () => {
+      await valid(dedent`
+        import { isDirectivePrologue } from "../../src/utils/misc";
+        export const callback = (node: Parameters<typeof isDirectivePrologue>[0]) => isDirectivePrologue(node);
+      `);
+    });
+
+    it("keeps parseInt wrapped because its radix is optional", async () => {
+      const code = dedent`
+        export const result = ["10", "10"].map(value => parseInt(value));
+      `;
+      await valid(code);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [10, 10] });
+      expect(await evaluateResult(code.replace("value => parseInt(value)", "parseInt"))).toEqual({
+        ok: true,
+        value: [10, Number.NaN],
+      });
+    });
+
+    it("keeps overloaded ambient declarations wrapped", async () => {
       await valid(dedent`
         declare function f(value: number): number;
-        const cb = (value: number) => f(value);
+        declare function f(value: string): string;
+        export const result = [1, 3].map(value => f(value));
+      `);
+    });
+
+    it("keeps ambient declarations with a non-void receiver or mutable binding wrapped", async () => {
+      await valid(dedent`
+        declare function f(this: unknown, value: number): number;
+        export const result = [1, 3].map(value => f(value));
+      `);
+      await valid(dedent`
+        declare let f: (value: number) => number;
+        export const result = [1, 3].map(value => f(value));
+      `);
+    });
+
+    it("keeps eval wrapped", async () => {
+      await valid(dedent`
+        export const result = ["1"].map(value => eval(value));
+      `);
+      await valid(dedent`
+        const evaluate = eval;
+        export const result = ["1"].map(value => evaluate(value));
+      `);
+    });
+
+    it("keeps a callee parameter wrapped", async () => {
+      await valid(dedent`
+        export function apply(fn: (value: number) => number) {
+          return [1, 3].map(value => fn(value));
+        }
       `);
     });
 
@@ -607,11 +713,6 @@ describe(name, () => {
     });
 
     it("keeps wrappers around references read at call time", async () => {
-      await valid(dedent`
-        import { isAbsolute } from "node:path";
-        export const callback = (value: string) => isAbsolute(value);
-      `);
-
       await valid(dedent`
         function capture(fn: (value: number) => number) {
           const callback = (value: number) => fn(value);

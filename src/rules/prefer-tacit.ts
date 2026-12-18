@@ -8,7 +8,7 @@ import type {
   RuleFix,
   RuleFixer,
 } from "@typescript-eslint/utils/ts-eslint";
-import type { Node as TSNode } from "typescript";
+import type { Node as TSNode, Symbol as TSSymbol } from "typescript";
 
 import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
@@ -206,6 +206,63 @@ const canBindMember = (
   );
 };
 
+const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbol | undefined, context: Context) => {
+  if (typescript === undefined) {
+    return false;
+  }
+
+  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
+  const checker = program.getTypeChecker();
+  const identifier = esTreeNodeToTSNodeMap.get(callee);
+  const symbol = checker.getSymbolAtLocation(identifier);
+  if (symbol === undefined) {
+    return false;
+  }
+
+  const isImport = (symbol.flags & typescript.SymbolFlags.Alias) !== 0;
+  const target = isImport ? checker.getAliasedSymbol(symbol) : symbol;
+  const declarations = target.getDeclarations();
+  if (
+    target.getName() === "eval" ||
+    declarations === undefined ||
+    declarations.length === 0 ||
+    (thisParameter !== undefined &&
+      (checker.getTypeOfSymbolAtLocation(thisParameter, identifier).flags & typescript.TypeFlags.Void) === 0)
+  ) {
+    return false;
+  }
+
+  const {
+    getCombinedModifierFlags,
+    ModifierFlags,
+    NodeFlags,
+    isFunctionDeclaration,
+    isVariableDeclaration,
+    isVariableDeclarationList,
+    isIdentifier: isTSIdentifier,
+    isBindingElement,
+    isParameter,
+  } = typescript;
+  return declarations.every((declaration) => {
+    const fromDeclarationFile = declaration.getSourceFile().isDeclarationFile;
+    const isAmbient = !isImport && (getCombinedModifierFlags(declaration) & ModifierFlags.Ambient) !== 0;
+    if (isVariableDeclaration(declaration)) {
+      return (
+        (fromDeclarationFile || isAmbient) &&
+        declaration.initializer === undefined &&
+        isTSIdentifier(declaration.name) &&
+        isVariableDeclarationList(declaration.parent) &&
+        (declaration.parent.flags & NodeFlags.Const) !== 0
+      );
+    }
+
+    return (
+      (fromDeclarationFile && !isBindingElement(declaration) && !isParameter(declaration)) ||
+      (isAmbient && isFunctionDeclaration(declaration) && declaration.body === undefined)
+    );
+  });
+};
+
 const canForwardCall = (
   callee: TSESTree.Identifier | TSESTree.MemberExpression,
   wrapper: ESFunction,
@@ -222,7 +279,6 @@ const canForwardCall = (
     signatures.length !== 1 ||
     signature?.getParameters().length !== arity ||
     (!hasExplicitTypeArguments && (signature.getTypeParameters()?.length ?? 0) !== 0) ||
-    signature.thisParameter !== undefined ||
     !signature
       .getDeclaration()
       ?.parameters.every(
@@ -236,10 +292,25 @@ const canForwardCall = (
   }
 
   if (isMemberExpression(callee)) {
-    return canBindMember(callee, wrapper, arity, context);
+    return signature.thisParameter === undefined && canBindMember(callee, wrapper, arity, context);
   }
 
   const variable = findVariable(callee, context);
+  if (
+    callee.name === "eval" ||
+    variable?.references.some((reference) => reference.isWrite() && reference.init !== true) === true
+  ) {
+    return false;
+  }
+
+  if (canTrustDeclaration(callee, signature.thisParameter, context)) {
+    return true;
+  }
+
+  if (signature.thisParameter !== undefined) {
+    return false;
+  }
+
   const [definition] = variable?.defs ?? [];
   if (definition?.type === "FunctionName") {
     return (

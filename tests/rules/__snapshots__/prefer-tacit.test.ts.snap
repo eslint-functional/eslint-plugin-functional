@@ -341,6 +341,262 @@ export const result = pick(1);",
 }
 `;
 
+exports[`prefer-tacit > typescript > reports ambient functions and consts with a compatible declaration 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 34,
+      "endColumn": 51,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              76,
+              93,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare function f(value: number): number;
+export const result = [1, 3].map(value => f(value));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 34,
+          "endColumn": 51,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  76,
+                  93,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare function f(value: number): number;
+export const result = [1, 3].map(value => f(value));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports ambient functions and consts with a compatible declaration 2`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 34,
+      "endColumn": 51,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              89,
+              106,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare const f: (this: void, value: number) => number;
+export const result = [1, 3].map(value => f(value));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 34,
+          "endColumn": 51,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  89,
+                  106,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare const f: (this: void, value: number) => number;
+export const result = [1, 3].map(value => f(value));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports built-ins with a compatible declaration 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 36,
+      "endColumn": 49,
+      "endLine": 1,
+      "line": 1,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              35,
+              48,
+            ],
+            "text": "isNaN",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "export const result = [1, NaN].map(v => isNaN(v));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 36,
+          "endColumn": 49,
+          "endLine": 1,
+          "line": 1,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  35,
+                  48,
+                ],
+                "text": "isNaN",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "export const result = [1, NaN].map(v => isNaN(v));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports built-ins with a compatible declaration 2`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 42,
+      "endColumn": 68,
+      "endLine": 1,
+      "line": 1,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              41,
+              67,
+            ],
+            "text": "encodeURIComponent",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "export const result = ["a b", "a/b"].map(v => encodeURIComponent(v));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 42,
+          "endColumn": 68,
+          "endLine": 1,
+          "line": 1,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  41,
+                  67,
+                ],
+                "text": "encodeURIComponent",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "export const result = ["a b", "a/b"].map(v => encodeURIComponent(v));",
+    },
+  ],
+}
+`;
+
 exports[`prefer-tacit > typescript > reports calls to a block-scoped function declaration 1`] = `
 {
   "fixed": false,
@@ -683,6 +939,71 @@ export const result = [1, 3].map(foo);",
       "output": "function f<T>(x: T): T { return x; }
 function foo(x: number) { return f<number>(x); }
 export const result = [1, 3].map(foo);",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports imports resolved to declarations 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 39,
+      "endColumn": 65,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              78,
+              104,
+            ],
+            "text": "isAbsolute",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "import { isAbsolute } from "node:path";
+export const result = ["/a", "a"].map(value => isAbsolute(value));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 39,
+          "endColumn": 65,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  78,
+                  104,
+                ],
+                "text": "isAbsolute",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "import { isAbsolute } from "node:path";
+export const result = ["/a", "a"].map(value => isAbsolute(value));",
     },
   ],
 }

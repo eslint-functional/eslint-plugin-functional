@@ -23,9 +23,15 @@ The rule reports a wrapper when the callee's implementation is visible in the sa
 and can safely receive the forwarded arguments. It checks function declarations and
 functions or arrows assigned to `const`, including chains of simple `const` aliases.
 
-The rule skips imports, parameters, built-ins, destructured bindings, and other callees
-whose implementations it cannot resolve. It also skips overloads, callees with optional,
-default, or rest parameters, and implementations that read `this` or `arguments`.
+For identifier callees without an implementation in the TypeScript program, the rule
+trusts signatures from declaration files and ambient declarations. This includes built-ins
+and imports that resolve to declaration files. A declaration that misstates the
+implementation is a bug in the declaration.
+
+The rule skips `eval`, imports that resolve to source files, parameters, destructured
+bindings, and mutable bindings. It also skips overloads, callees with optional, default,
+or rest parameters, and implementations that read `this` or `arguments`. A trusted
+signature must omit the `this` parameter or declare it as `void`.
 For example, a wrapper around `parseInt` protects it from receiving the array index as
 its radix when used with `map`.
 
