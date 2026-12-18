@@ -36,9 +36,10 @@ from the forwarded signature.
 A function declaration wrapper can be rewritten to a `const` at program or block scope
 when it is non-exported, has no earlier references or writes, and has no references inside later
 hoisted functions. The rule also skips a wrapper when a hoisted function declaration
-lies between it and the scope that declares its callee, an alias, or its member receiver.
-The wrapper may be created before those bindings are initialized. The rule also leaves
-method and accessor declarations in place.
+lies between it and the scope of a `const` callee, alias, or member receiver. It also
+skips those bindings when they are declared directly in a different switch case. In
+either situation, the wrapper may be created before the binding is initialized. The rule
+leaves method and accessor declarations in place.
 
 The rule does not analyze code executed by direct `eval`, such as
 `eval("arguments.length")` in a callee. A rewrite changes the function's identity
