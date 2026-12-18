@@ -92,11 +92,24 @@ const meta: NamedCreateRuleCustomMeta<keyof typeof errorMessages, RawOptions> = 
 
 type Context = Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>;
 
-const findVariable = (identifier: TSESTree.Identifier, context: Context) =>
-  ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
+const findVariable = (identifier: TSESTree.Identifier, wrapper: ESFunction, context: Context) => {
+  const variable = ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
+  const scope = variable?.scope.block;
+  return scope !== undefined &&
+    !context.sourceCode
+      .getAncestors(wrapper)
+      .some(
+        (ancestor) =>
+          ancestor.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration &&
+          ancestor !== scope &&
+          ancestor.range[0] >= scope.range[0],
+      )
+    ? variable
+    : undefined;
+};
 
-const getConstDefinition = (identifier: TSESTree.Identifier, context: Context) => {
-  const [definition] = findVariable(identifier, context)?.defs ?? [];
+const getConstDefinition = (identifier: TSESTree.Identifier, wrapper: ESFunction, context: Context) => {
+  const [definition] = findVariable(identifier, wrapper, context)?.defs ?? [];
   return definition?.type === "Variable" &&
     definition.parent.kind === "const" &&
     definition.node.id === definition.name &&
@@ -128,7 +141,12 @@ const canForwardImplementation = (node: ESFunction, arity: number, context: Cont
   );
 };
 
-const canBindMember = (member: TSESTree.MemberExpression, arity: number, context: Context): boolean => {
+const canBindMember = (
+  member: TSESTree.MemberExpression,
+  wrapper: ESFunction,
+  arity: number,
+  context: Context,
+): boolean => {
   if (typescript === undefined || member.computed || member.optional || !isIdentifier(member.property)) {
     return false;
   }
@@ -144,7 +162,7 @@ const canBindMember = (member: TSESTree.MemberExpression, arity: number, context
     return false;
   }
 
-  const definition = getConstDefinition(object, context);
+  const definition = getConstDefinition(object, wrapper, context);
   const initializer = definition?.node.init;
   if (
     initializer?.type !== TSESTree.AST_NODE_TYPES.ObjectExpression ||
@@ -168,7 +186,7 @@ const canBindMember = (member: TSESTree.MemberExpression, arity: number, context
     (entry.value.type === TSESTree.AST_NODE_TYPES.ArrowFunctionExpression ||
       entry.value.type === TSESTree.AST_NODE_TYPES.FunctionExpression) &&
     canForwardImplementation(entry.value, arity, context) &&
-    findVariable(object, context)?.references.every(({ identifier, init }) => {
+    findVariable(object, wrapper, context)?.references.every(({ identifier, init }) => {
       const access = identifier.parent;
       return (
         init === true ||
@@ -186,6 +204,7 @@ const canBindMember = (member: TSESTree.MemberExpression, arity: number, context
 
 const canForwardCall = (
   callee: TSESTree.Identifier | TSESTree.MemberExpression,
+  wrapper: ESFunction,
   arity: number,
   hasExplicitTypeArguments: boolean,
   context: Context,
@@ -213,10 +232,10 @@ const canForwardCall = (
   }
 
   if (isMemberExpression(callee)) {
-    return canBindMember(callee, arity, context);
+    return canBindMember(callee, wrapper, arity, context);
   }
 
-  const variable = findVariable(callee, context);
+  const variable = findVariable(callee, wrapper, context);
   const [definition] = variable?.defs ?? [];
   if (definition?.type === "FunctionName") {
     return (
@@ -227,9 +246,9 @@ const canForwardCall = (
     );
   }
 
-  const initializer = getConstDefinition(callee, context)?.node.init;
+  const initializer = getConstDefinition(callee, wrapper, context)?.node.init;
   if (initializer !== null && initializer !== undefined && isIdentifier(initializer)) {
-    return canForwardCall(initializer, arity, hasExplicitTypeArguments, context);
+    return canForwardCall(initializer, wrapper, arity, hasExplicitTypeArguments, context);
   }
 
   return (
@@ -305,17 +324,10 @@ const preservesWrapperType = (
   );
 };
 
-/**
- * Is the given node a direct child of a getter.
- */
-function isDirectChildOfGetter(node: TSESTree.Node): boolean {
-  const { parent } = node;
-  if (parent?.type !== TSESTree.AST_NODE_TYPES.Property) {
-    return false;
-  }
-
-  return parent.kind === "get";
-}
+const isMethodOrAccessor = (node: ESFunction): boolean =>
+  node.type === TSESTree.AST_NODE_TYPES.FunctionExpression &&
+  (node.parent?.type === TSESTree.AST_NODE_TYPES.MethodDefinition ||
+    (node.parent?.type === TSESTree.AST_NODE_TYPES.Property && (node.parent.method || node.parent.kind !== "init")));
 
 /**
  * Get the fixes for a call to a reference violation.
@@ -385,7 +397,7 @@ function getCallDescriptors(
     })
   ) {
     if (
-      canForwardCall(caller.callee, caller.arguments.length, caller.typeArguments !== undefined, context) &&
+      canForwardCall(caller.callee, node, caller.arguments.length, caller.typeArguments !== undefined, context) &&
       preservesWrapperType(node, caller, context)
     ) {
       return [
@@ -447,7 +459,7 @@ function checkFunction(
     node.async ||
     node.generator ||
     node.typeParameters !== undefined ||
-    isDirectChildOfGetter(node) ||
+    isMethodOrAccessor(node) ||
     (node.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration && !canReplaceDeclaration(node, context))
   ) {
     return {
