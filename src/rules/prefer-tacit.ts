@@ -232,7 +232,28 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
     return undefined;
   }
 
+  const call = node.parent;
+  if (
+    (!typescript.isCallExpression(call) && !typescript.isNewExpression(call)) ||
+    call.arguments?.includes(node) !== true
+  ) {
+    return undefined;
+  }
+
   const checker = program.getTypeChecker();
+  const consumer = checker.getTypeAtLocation(call.expression);
+  const signaturesOfConsumer = typescript.isCallExpression(call)
+    ? consumer.getCallSignatures()
+    : consumer.getConstructSignatures();
+  const consumerDeclaration = checker.getResolvedSignature(call)?.getDeclaration();
+  if (
+    signaturesOfConsumer.length !== 1 ||
+    consumerDeclaration === undefined ||
+    !(consumerDeclaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(consumerDeclaration))
+  ) {
+    return undefined;
+  }
+
   const type = checker.getContextualType(node);
   const signatures = type?.getCallSignatures();
   const signature = signatures?.[0];

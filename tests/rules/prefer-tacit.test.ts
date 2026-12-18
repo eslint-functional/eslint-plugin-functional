@@ -515,6 +515,125 @@ describe(name, () => {
       );
     });
 
+    it("reports parseInt when passed directly to a declared pipe", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            declare function pipe<A, B>(value: A, step: (value: A) => B): B;
+            export const result = pipe("10", (value: string) => parseInt(value));
+          `,
+          errors: ["generic"],
+        },
+        { pipe: <A, B>(value: A, step: (value: A) => B) => step(value) },
+      );
+    });
+
+    it("reports a compatible listener passed to addEventListener", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            const observed: string[] = [];
+            function listen(event: MouseEvent) { observed.push(event.type); }
+            addEventListener("click", (event: MouseEvent) => listen(event));
+            export const result = observed;
+          `,
+          errors: ["generic"],
+        },
+        {
+          addEventListener: (type: string, callback: (event: { readonly type: string }) => void) =>
+            void callback({ type }),
+        },
+      );
+    });
+
+    it("reports parseInt when passed directly to a declared constructor", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            declare class Parser {
+              constructor(parse: (value: string) => number);
+              readonly result: number;
+            }
+            export const result = new Parser(value => parseInt(value)).result;
+          `,
+          errors: ["generic"],
+        },
+        {
+          Parser: class {
+            public readonly result: number;
+            public constructor(parse: (value: string) => number) {
+              this.result = parse("10");
+            }
+          },
+        },
+      );
+    });
+
+    it.each([
+      {
+        position: "a variable initializer",
+        use: "const cb: FrameRequestCallback = t => tick(t); export const result = [5].map(cb);",
+      },
+      {
+        position: "an argument of a source-defined consumer",
+        use: "function each(xs: number[], cb: FrameRequestCallback) { return xs.map(cb); } export const result = each([5], t => tick(t));",
+      },
+      {
+        position: "a return value",
+        use: "function mk(): FrameRequestCallback { return t => tick(t); } export const result = [5].map(mk());",
+      },
+      {
+        position: "an object property",
+        use: "const box: { cb: FrameRequestCallback } = { cb: t => tick(t) }; export const result = [5].map(box.cb);",
+      },
+    ])("keeps a callback that would receive an index from $position wrapped", async ({ use }) => {
+      const code = dedent`
+        function tick(t: number, extra?: number) { return extra === undefined ? "one" : "two"; }
+        ${use}
+      `;
+      await valid(code);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: ["one"] });
+      expect(await evaluateResult(code.replace("t => tick(t)", "tick"))).toEqual({ ok: true, value: ["two"] });
+    });
+
+    it("keeps an assigned callback that hides extra arguments wrapped", async () => {
+      const code = dedent`
+        function count(t: number) { return arguments.length; }
+        const cb: FrameRequestCallback = t => count(t);
+        export const result = [5].map(cb);
+      `;
+      await valid(code);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [1] });
+      expect(await evaluateResult(code.replace("t => count(t)", "count"))).toEqual({ ok: true, value: [3] });
+    });
+
+    it("keeps an assigned zero-parameter callback from consuming the element", async () => {
+      const code = dedent`
+        function f(x = 1) { return x; }
+        const cb: VoidFunction = () => f();
+        export const result = [5].map(cb);
+      `;
+      await valid(code);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [1] });
+      expect(await evaluateResult(code.replace("() => f()", "f"))).toEqual({ ok: true, value: [5] });
+    });
+
+    it("keeps callbacks passed to an overloaded consumer wrapped", async () => {
+      const code = dedent`
+        declare function each(cb: (a: string) => string): "one";
+        declare function each(cb: (a: string, b: number) => string): "two";
+        function g(a: string, b?: number) { return b === undefined ? "one" : "two"; }
+        export const result = each((a: string) => g(a));
+      `;
+      const bindings = { each: (visit: (a: string, b: number) => string) => visit("x", 1) };
+      await valid(code);
+      expect(await evaluateResult(code, bindings)).toEqual({ ok: true, value: "one" });
+      expect(await evaluateResult(code.replace("(a: string) => g(a)", "g"), bindings)).toEqual({
+        ok: true,
+        value: "two",
+      });
+    });
+
     it("keeps parseInt wrapped in a callback typed in source", async () => {
       await valid(dedent`
         function mapLocal<A, B>(f: (a: A) => B) {
