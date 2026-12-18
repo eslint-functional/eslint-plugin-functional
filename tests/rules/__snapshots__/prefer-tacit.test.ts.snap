@@ -1212,6 +1212,213 @@ export const result = ["/a", "a"].map(value => isAbsolute(value));",
 }
 `;
 
+exports[`prefer-tacit > typescript > reports parseInt in an optional member call on a declared receiver 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 36,
+      "endColumn": 60,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              130,
+              154,
+            ],
+            "text": "parseInt",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare const lib: { f(value: string, parse: (value: string) => number): number } | undefined;
+export const result = lib?.f("10", value => parseInt(value));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 36,
+          "endColumn": 60,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  130,
+                  154,
+                ],
+                "text": "parseInt",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare const lib: { f(value: string, parse: (value: string) => number): number } | undefined;
+export const result = lib?.f("10", value => parseInt(value));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports parseInt through a const alias of a declared consumer 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 25,
+      "endColumn": 59,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              98,
+              132,
+            ],
+            "text": "parseInt",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+const m = mapO;
+export const result = m((value: string) => parseInt(value))("10");",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 25,
+          "endColumn": 59,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  98,
+                  132,
+                ],
+                "text": "parseInt",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+const m = mapO;
+export const result = m((value: string) => parseInt(value))("10");",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports parseInt through a constructor on a declared receiver 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 38,
+      "endColumn": 62,
+      "endLine": 7,
+      "line": 7,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              164,
+              188,
+            ],
+            "text": "parseInt",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare namespace lib {
+  class Parser {
+    constructor(parse: (value: string) => number);
+    readonly result: number;
+  }
+}
+export const result = new lib.Parser(value => parseInt(value)).result;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 38,
+          "endColumn": 62,
+          "endLine": 7,
+          "line": 7,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  164,
+                  188,
+                ],
+                "text": "parseInt",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare namespace lib {
+  class Parser {
+    constructor(parse: (value: string) => number);
+    readonly result: number;
+  }
+}
+export const result = new lib.Parser(value => parseInt(value)).result;",
+    },
+  ],
+}
+`;
+
 exports[`prefer-tacit > typescript > reports parseInt when an ambient callback type supplies one argument 1`] = `
 {
   "fixed": false,

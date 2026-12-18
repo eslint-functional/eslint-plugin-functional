@@ -36,7 +36,9 @@ For example, a wrapper around `parseInt` protects it from receiving the array in
 its radix when used with `map`.
 
 A wrapper passed directly to a non-overloaded call or constructor declared in a
-declaration file or ambient declaration can use relaxed arity checks. The callback type
+declaration file or ambient declaration can use relaxed arity checks. The called binding
+or member receiver must also resolve to a declaration-only symbol. A type annotation
+from a declaration file does not qualify a local implementation. The callback type
 must have a single declared call signature with only required parameters, no rest parameter,
 and the same parameter count as the wrapper forwards. This allows a trusted identifier callee
 with optional, default, or rest parameters, or one that reads `arguments`, if it is assignable

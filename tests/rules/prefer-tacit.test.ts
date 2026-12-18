@@ -487,6 +487,84 @@ describe(name, () => {
       );
     });
 
+    it("reports parseInt through a const alias of a declared consumer", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            ${ambientMapO}
+            const m = mapO;
+            export const result = m((value: string) => parseInt(value))("10");
+          `,
+          errors: ["generic"],
+        },
+        { mapO },
+      );
+    });
+
+    it("reports parseInt in an optional member call on a declared receiver", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            declare const lib: { f(value: string, parse: (value: string) => number): number } | undefined;
+            export const result = lib?.f("10", value => parseInt(value));
+          `,
+          errors: ["generic"],
+        },
+        { lib: { f: (value: string, parse: (value: string) => number) => parse(value) } },
+      );
+    });
+
+    it("reports parseInt through a constructor on a declared receiver", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            declare namespace lib {
+              class Parser {
+                constructor(parse: (value: string) => number);
+                readonly result: number;
+              }
+            }
+            export const result = new lib.Parser(value => parseInt(value)).result;
+          `,
+          errors: ["generic"],
+        },
+        {
+          lib: {
+            Parser: class {
+              public readonly result: number;
+              public constructor(parse: (value: string) => number) {
+                this.result = parse("10");
+              }
+            },
+          },
+        },
+      );
+    });
+
+    const tick = 'const tick2 = (t: number, extra?: number) => { seen.push(extra === undefined ? "one" : "two"); };';
+
+    it.each([
+      { consumer: "a local function", use: `${tick} raf(t => tick2(t));` },
+      {
+        consumer: "a parameter",
+        use: `function use(raf: typeof requestAnimationFrame) { ${tick} raf(t => tick2(t)); } use(raf);`,
+      },
+      {
+        consumer: "a local member receiver",
+        use: `${tick} const lib: { f: typeof requestAnimationFrame } = { f: raf }; lib?.f(t => tick2(t));`,
+      },
+    ])("keeps a wrapper when $consumer borrows a declared callback type", async ({ use }) => {
+      const code = dedent`
+        const raf: typeof requestAnimationFrame = cb => { [5].forEach(cb); return 0; };
+        const seen: string[] = [];
+        ${use}
+        export const result = seen;
+      `;
+      await valid(code);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: ["one"] });
+      expect(await evaluateResult(code.replace("t => tick2(t)", "tick2"))).toEqual({ ok: true, value: ["two"] });
+    });
+
     it("reports a rest callee when an ambient callback type supplies one argument", async () => {
       await checkRewrite(
         {

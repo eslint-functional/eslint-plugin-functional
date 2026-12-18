@@ -221,58 +221,6 @@ const isAmbientDeclaration = (node: TSNode): boolean => {
   );
 };
 
-const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Identifier, context: Context) => {
-  if (typescript === undefined) {
-    return undefined;
-  }
-
-  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
-  const node = esTreeNodeToTSNodeMap.get(wrapper);
-  if (!typescript.isArrowFunction(node) && !typescript.isFunctionExpression(node)) {
-    return undefined;
-  }
-
-  const call = node.parent;
-  if (
-    (!typescript.isCallExpression(call) && !typescript.isNewExpression(call)) ||
-    call.arguments?.includes(node) !== true
-  ) {
-    return undefined;
-  }
-
-  const checker = program.getTypeChecker();
-  const consumer = checker.getTypeAtLocation(call.expression);
-  const signaturesOfConsumer = typescript.isCallExpression(call)
-    ? consumer.getCallSignatures()
-    : consumer.getConstructSignatures();
-  const consumerDeclaration = checker.getResolvedSignature(call)?.getDeclaration();
-  if (
-    signaturesOfConsumer.length !== 1 ||
-    consumerDeclaration === undefined ||
-    !(consumerDeclaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(consumerDeclaration))
-  ) {
-    return undefined;
-  }
-
-  const type = checker.getContextualType(node);
-  const signatures = type?.getCallSignatures();
-  const signature = signatures?.[0];
-  const declaration = signature?.getDeclaration();
-  if (
-    type === undefined ||
-    type.isUnion() ||
-    signatures?.length !== 1 ||
-    signature?.getParameters().length !== wrapper.params.length ||
-    declaration === undefined ||
-    !declaration.parameters.every(isRequiredParameter) ||
-    !(declaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(declaration))
-  ) {
-    return undefined;
-  }
-
-  return checker.isTypeAssignableTo(getTypeOfNode(callee, context), type);
-};
-
 const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbol | undefined, context: Context) => {
   if (typescript === undefined) {
     return false;
@@ -302,6 +250,8 @@ const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbo
   const {
     NodeFlags,
     isFunctionDeclaration,
+    isClassDeclaration,
+    isModuleDeclaration,
     isVariableDeclaration,
     isVariableDeclarationList,
     isIdentifier: isTSIdentifier,
@@ -323,9 +273,96 @@ const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbo
 
     return (
       (fromDeclarationFile && !isBindingElement(declaration) && !isParameter(declaration)) ||
-      (isAmbient && isFunctionDeclaration(declaration) && declaration.body === undefined)
+      (isAmbient &&
+        ((isFunctionDeclaration(declaration) && declaration.body === undefined) ||
+          isClassDeclaration(declaration) ||
+          isModuleDeclaration(declaration)))
     );
   });
+};
+
+const canTrustConsumer = (identifier: TSESTree.Identifier, wrapper: ESFunction, context: Context): boolean => {
+  if (
+    findVariable(identifier, context)?.references.some(
+      (reference) => reference.isWrite() && reference.init !== true,
+    ) === true
+  ) {
+    return false;
+  }
+
+  if (canTrustDeclaration(identifier, undefined, context)) {
+    return true;
+  }
+
+  const initializer = getConstDefinition(identifier, wrapper, context)?.node.init;
+  return (
+    initializer !== undefined &&
+    initializer !== null &&
+    isIdentifier(initializer) &&
+    canTrustConsumer(initializer, wrapper, context)
+  );
+};
+
+const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Identifier, context: Context) => {
+  if (typescript === undefined) {
+    return undefined;
+  }
+
+  const { esTreeNodeToTSNodeMap, tsNodeToESTreeNodeMap, program } = getParserServices(context);
+  const node = esTreeNodeToTSNodeMap.get(wrapper);
+  if (!typescript.isArrowFunction(node) && !typescript.isFunctionExpression(node)) {
+    return undefined;
+  }
+
+  const call = node.parent;
+  if (
+    (!typescript.isCallExpression(call) && !typescript.isNewExpression(call)) ||
+    call.arguments?.includes(node) !== true
+  ) {
+    return undefined;
+  }
+
+  const { expression } = call;
+  const receiver = tsNodeToESTreeNodeMap.get(
+    typescript.isPropertyAccessExpression(expression) || typescript.isElementAccessExpression(expression)
+      ? expression.expression
+      : expression,
+  );
+  if (!isIdentifier(receiver) || !canTrustConsumer(receiver, wrapper, context)) {
+    return undefined;
+  }
+
+  const checker = program.getTypeChecker();
+  const consumer = checker.getTypeAtLocation(call.expression);
+  const signaturesOfConsumer = typescript.isNewExpression(call)
+    ? consumer.getConstructSignatures()
+    : (typescript.isCallChain(call) ? checker.getNonNullableType(consumer) : consumer).getCallSignatures();
+  const consumerDeclaration = checker.getResolvedSignature(call)?.getDeclaration();
+  if (
+    signaturesOfConsumer.length !== 1 ||
+    consumerDeclaration === undefined ||
+    !(consumerDeclaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(consumerDeclaration))
+  ) {
+    return undefined;
+  }
+
+  const type = checker.getContextualType(node);
+  const signatures = type?.getCallSignatures();
+  const signature = signatures?.[0];
+  const declaration = signature?.getDeclaration();
+  if (
+    type === undefined ||
+    type.isUnion() ||
+    signatures?.length !== 1 ||
+    signature?.getParameters().length !== wrapper.params.length ||
+    declaration === undefined ||
+    !declaration.parameters.every(isRequiredParameter) ||
+    !(declaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(declaration))
+  ) {
+    return undefined;
+  }
+
+  return checker.isTypeAssignableTo(getTypeOfNode(callee, context), type);
 };
 
 const canForwardCall = (
