@@ -10,7 +10,6 @@ import type {
 } from "@typescript-eslint/utils/ts-eslint";
 import type { Node as TSNode } from "typescript";
 
-import tsApiUtils from "#/conditional-imports/ts-api-utils";
 import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
 import type { ESFunction } from "#/utils/node-types";
@@ -91,115 +90,175 @@ const meta: NamedCreateRuleCustomMeta<keyof typeof errorMessages, RawOptions> = 
   schema,
 };
 
-const getConstInitializer = (
-  identifier: TSESTree.Identifier,
-  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
-): TSESTree.Expression | null => {
-  const variable = ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
-  const [definition] = variable?.defs ?? [];
+type Context = Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>;
+
+const findVariable = (identifier: TSESTree.Identifier, context: Context) =>
+  ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
+
+const getConstDefinition = (identifier: TSESTree.Identifier, context: Context) => {
+  const [definition] = findVariable(identifier, context)?.defs ?? [];
   return definition?.type === "Variable" &&
     definition.parent.kind === "const" &&
+    definition.node.id === definition.name &&
     definition.node.range[1] <= identifier.range[0]
-    ? definition.node.init
-    : null;
+    ? definition
+    : undefined;
 };
 
-const isStableReference = (
-  identifier: TSESTree.Identifier,
-  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
-): boolean => {
-  const variable = ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
-  const [definition] = variable?.defs ?? [];
+const observesCall = (node: TSNode): boolean =>
+  typescript !== undefined &&
+  (node.kind === typescript.SyntaxKind.ThisKeyword ||
+    node.kind === typescript.SyntaxKind.SuperKeyword ||
+    (typescript.isIdentifier(node) && node.text === "arguments") ||
+    typescript.forEachChild(node, (child) => observesCall(child) || undefined) === true);
+
+const canForwardImplementation = (node: ESFunction, arity: number, context: Context): boolean => {
+  const implementation = getParserServices(context).esTreeNodeToTSNodeMap.get(node);
   return (
-    definition === undefined ||
-    (definition.type !== "ImportBinding" &&
-      definition.type !== "Parameter" &&
-      (definition.type !== "Variable" || definition.node.range[1] <= identifier.range[0]) &&
-      variable?.references.every((reference) => !reference.isWrite() || reference.init === true) === true)
+    typescript !== undefined &&
+    typescript.isFunctionLike(implementation) &&
+    implementation.parameters.length === arity &&
+    implementation.parameters.every(
+      (parameter) =>
+        parameter.questionToken === undefined &&
+        parameter.initializer === undefined &&
+        parameter.dotDotDotToken === undefined,
+    ) &&
+    !observesCall(implementation)
   );
 };
 
-const canBindMember = (
-  member: TSESTree.MemberExpression,
-  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
-): boolean => {
-  if (
-    typescript === undefined ||
-    tsApiUtils === undefined ||
-    member.computed ||
-    member.optional ||
-    !isIdentifier(member.property)
-  ) {
+const canBindMember = (member: TSESTree.MemberExpression, arity: number, context: Context): boolean => {
+  if (typescript === undefined || member.computed || member.optional || !isIdentifier(member.property)) {
     return false;
   }
 
   const { object, property } = member;
-  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
-  const receiver = esTreeNodeToTSNodeMap.get(object);
+  const receiver = getParserServices(context).esTreeNodeToTSNodeMap.get(object);
   if (typescript.isRegularExpressionLiteral(receiver)) {
     const flags = new Set(receiver.text.slice(receiver.text.lastIndexOf("/") + 1));
     return property.name === "test" && !flags.has("g") && !flags.has("y");
   }
 
-  if (!isIdentifier(object) || !isStableReference(object, context)) {
+  if (!isIdentifier(object)) {
     return false;
   }
 
-  const type = getTypeOfNode(object, context);
-  const symbol = type.getProperty(property.name);
-  const checker = program.getTypeChecker();
+  const definition = getConstDefinition(object, context);
+  const initializer = definition?.node.init;
+  if (
+    initializer?.type !== TSESTree.AST_NODE_TYPES.ObjectExpression ||
+    definition?.parent.parent?.type === TSESTree.AST_NODE_TYPES.ExportNamedDeclaration ||
+    !initializer.properties.every(
+      (entry) => entry.type === TSESTree.AST_NODE_TYPES.Property && !entry.computed && isIdentifier(entry.key),
+    )
+  ) {
+    return false;
+  }
+
+  const entries = initializer.properties.filter(
+    (entry) =>
+      entry.type === TSESTree.AST_NODE_TYPES.Property && isIdentifier(entry.key) && entry.key.name === property.name,
+  );
+  const [entry] = entries;
   return (
-    symbol !== undefined &&
-    symbol.getDeclarations()?.some(typescript.isAccessor) === false &&
-    tsApiUtils.isPropertyReadonlyInType(type, symbol.getEscapedName(), checker)
+    entries.length === 1 &&
+    entry?.type === TSESTree.AST_NODE_TYPES.Property &&
+    entry.kind === "init" &&
+    (entry.value.type === TSESTree.AST_NODE_TYPES.ArrowFunctionExpression ||
+      entry.value.type === TSESTree.AST_NODE_TYPES.FunctionExpression) &&
+    canForwardImplementation(entry.value, arity, context) &&
+    findVariable(object, context)?.references.every(({ identifier, init }) => {
+      const access = identifier.parent;
+      return (
+        init === true ||
+        (isMemberExpression(access) &&
+          access.object === identifier &&
+          !access.computed &&
+          isIdentifier(access.property) &&
+          access.property.name === property.name &&
+          isCallExpression(access.parent) &&
+          access.parent.callee === access)
+      );
+    }) === true
   );
 };
 
-const observesCall = (node: TSNode, receiverChanges: boolean): boolean =>
-  typescript !== undefined &&
-  ((receiverChanges && node.kind === typescript.SyntaxKind.ThisKeyword) ||
-    (typescript.isIdentifier(node) && node.text === "arguments") ||
-    typescript.forEachChild(node, (child) => observesCall(child, receiverChanges) || undefined) === true);
-
 const canForwardCall = (
-  callee: TSESTree.Expression,
+  callee: TSESTree.Identifier | TSESTree.MemberExpression,
   arity: number,
   hasExplicitTypeArguments: boolean,
-  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
+  context: Context,
 ): boolean => {
-  if (typescript === undefined) {
+  const type = getTypeOfNode(callee, context);
+  const signatures = type.getCallSignatures();
+  const [signature] = signatures;
+  if (
+    type.isUnion() ||
+    type.getConstructSignatures().length > 0 ||
+    signatures.length !== 1 ||
+    signature?.getParameters().length !== arity ||
+    (!hasExplicitTypeArguments && (signature.getTypeParameters()?.length ?? 0) !== 0) ||
+    signature.thisParameter !== undefined ||
+    !signature
+      .getDeclaration()
+      ?.parameters.every(
+        (parameter) =>
+          parameter.questionToken === undefined &&
+          parameter.initializer === undefined &&
+          parameter.dotDotDotToken === undefined,
+      )
+  ) {
     return false;
   }
 
-  const { isParameter } = typescript;
-  const type = getTypeOfNode(callee, context);
-  const signatures = type.getCallSignatures();
-  const receiverChanges = isIdentifier(callee);
-  const matchingSignature =
-    !type.isUnion() &&
-    type.getConstructSignatures().length === 0 &&
-    signatures.length === 1 &&
-    signatures.every((signature) => {
-      const declaration = signature.getDeclaration();
-      return (
-        signature.getParameters().length === arity &&
-        declaration !== undefined &&
-        (hasExplicitTypeArguments || (signature.getTypeParameters()?.length ?? 0) === 0) &&
-        (!receiverChanges || signature.thisParameter === undefined) &&
-        declaration.parameters.every(
-          (parameter) =>
-            isParameter(parameter) &&
-            parameter.questionToken === undefined &&
-            parameter.initializer === undefined &&
-            parameter.dotDotDotToken === undefined,
-        ) &&
-        !observesCall(declaration, receiverChanges)
-      );
-    });
+  if (isMemberExpression(callee)) {
+    return canBindMember(callee, arity, context);
+  }
 
-  const initializer = isIdentifier(callee) ? getConstInitializer(callee, context) : null;
+  const variable = findVariable(callee, context);
+  const [definition] = variable?.defs ?? [];
+  if (definition?.type === "FunctionName") {
+    return (
+      definition.node.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration &&
+      variable?.defs.length === 1 &&
+      variable.references.every((reference) => !reference.isWrite()) &&
+      canForwardImplementation(definition.node, arity, context)
+    );
+  }
+
+  const initializer = getConstDefinition(callee, context)?.node.init;
+  if (initializer !== null && initializer !== undefined && isIdentifier(initializer)) {
+    return canForwardCall(initializer, arity, hasExplicitTypeArguments, context);
+  }
+
   return (
-    matchingSignature && (initializer === null || canForwardCall(initializer, arity, hasExplicitTypeArguments, context))
+    (initializer?.type === TSESTree.AST_NODE_TYPES.ArrowFunctionExpression ||
+      initializer?.type === TSESTree.AST_NODE_TYPES.FunctionExpression) &&
+    canForwardImplementation(initializer, arity, context)
+  );
+};
+
+const canReplaceDeclaration = (node: TSESTree.FunctionDeclaration, context: Context): boolean => {
+  const [variable] = context.sourceCode.getDeclaredVariables(node);
+  return (
+    (node.parent?.type === TSESTree.AST_NODE_TYPES.Program ||
+      node.parent?.type === TSESTree.AST_NODE_TYPES.BlockStatement) &&
+    variable?.defs.length === 1 &&
+    variable.references.every(
+      (reference) =>
+        !reference.isWrite() &&
+        reference.identifier.range[0] >= node.range[1] &&
+        !context.sourceCode
+          .getAncestors(reference.identifier)
+          .some(
+            (ancestor) =>
+              ancestor.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration && ancestor.range[0] > node.range[0],
+          ) &&
+        reference.identifier.parent?.type !== TSESTree.AST_NODE_TYPES.ExportSpecifier &&
+        reference.identifier.parent?.type !== TSESTree.AST_NODE_TYPES.ExportDefaultDeclaration &&
+        reference.identifier.parent?.type !== TSESTree.AST_NODE_TYPES.TSExportAssignment,
+    )
   );
 };
 
@@ -267,20 +326,18 @@ function fixFunctionCallToReference(
   node: ESFunction,
   caller: TSESTree.CallExpression,
 ): RuleFix[] {
-  // Fix to Instantiation Expression.
-  if (caller.typeArguments !== undefined && caller.typeArguments.params.length > 0) {
-    return [
-      fixer.removeRange([node.range[0], caller.callee.range[0]]),
-      fixer.removeRange([caller.typeArguments.range[1], node.range[1]]),
-    ];
-  }
+  const { callee, typeArguments } = caller;
+  const target = context.sourceCode.getText(callee);
+  const replacement = isMemberExpression(callee)
+    ? `${target}.bind(${context.sourceCode.getText(callee.object)})`
+    : target + (typeArguments === undefined ? "" : context.sourceCode.getText(typeArguments));
 
   return [
     fixer.replaceText(
       node,
-      isMemberExpression(caller.callee)
-        ? `${context.sourceCode.getText(caller.callee)}.bind(${context.sourceCode.getText(caller.callee.object)})`
-        : context.sourceCode.getText(caller.callee),
+      node.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration && node.id !== null
+        ? `const ${node.id.name} = ${replacement};`
+        : replacement,
     ),
   ];
 }
@@ -314,19 +371,13 @@ function getCallDescriptors(
 
   if (
     !isIdentifier(caller.callee) &&
-    !(
-      checkMemberExpressions &&
-      caller.typeArguments === undefined &&
-      !caller.optional &&
-      isMemberExpression(caller.callee) &&
-      canBindMember(caller.callee, context)
-    )
+    !(checkMemberExpressions && caller.typeArguments === undefined && isMemberExpression(caller.callee))
   ) {
     return [];
   }
 
   if (
-    (!isIdentifier(caller.callee) || isStableReference(caller.callee, context)) &&
+    !caller.optional &&
     node.params.length === caller.arguments.length &&
     node.params.every((param, index) => {
       const callArg = caller.arguments[index]!;
@@ -392,7 +443,13 @@ function checkFunction(
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
   options: RawOptions,
 ): RuleResult<keyof typeof errorMessages, RawOptions> {
-  if (node.typeParameters !== undefined || isDirectChildOfGetter(node)) {
+  if (
+    node.async ||
+    node.generator ||
+    node.typeParameters !== undefined ||
+    isDirectChildOfGetter(node) ||
+    (node.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration && !canReplaceDeclaration(node, context))
+  ) {
     return {
       context,
       descriptors: [],
@@ -414,6 +471,7 @@ export const rule: Rule<keyof typeof errorMessages, RawOptions> = createRule<key
   meta,
   defaultOptions,
   {
+    FunctionDeclaration: checkFunction,
     FunctionExpression: checkFunction,
     ArrowFunctionExpression: checkFunction,
   },

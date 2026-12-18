@@ -19,10 +19,18 @@ This rule enforces using functions directly if they can be without wrapping them
 
 ## Rule Details
 
-If a function can be used directly without being in a callback wrapper, then it's generally better to use it directly.
-Extra inline lambdas can slow the runtime down.
+The rule reports a wrapper when the callee's implementation is visible in the same file
+and can safely receive the forwarded arguments. It checks function declarations and
+functions or arrows assigned to `const`, including chains of simple `const` aliases.
 
-⚠️ Warning ⚠️: Use with caution as if not all parameters should be passed to the function, a wrapper function is then required.
+The rule skips imports, parameters, built-ins, destructured bindings, and other callees
+whose implementations it cannot resolve. It also skips overloads, callees with optional,
+default, or rest parameters, and implementations that read `this` or `arguments`.
+For example, a wrapper around `parseInt` protects it from receiving the array index as
+its radix when used with `map`.
+
+A function declaration wrapper can be rewritten to a `const` when it has no references
+before its declaration and is not exported.
 
 ### ❌ Incorrect
 
@@ -50,7 +58,7 @@ function f(x) {
 const foo = [1, 2, 3].map(f);
 
 const bar = { f };
-const baz = [1, 2, 3].map((x) => bar.f(x)); // Allowed unless using `checkMemberExpressions`
+const baz = [1, 2, 3].map((x) => bar.f(x));
 ```
 
 ## Options
@@ -73,9 +81,13 @@ type Options = {
 
 ### `checkMemberExpressions`
 
-If `true`, the rule also checks calls to readonly named properties on stable receivers and
-non-stateful regular expression literals passed to `test`. The suggestion binds the receiver.
-If `false`, only calls of identifiers are checked.
+If `true`, the rule also checks named methods and function properties defined in local
+object literals assigned to `const`. It requires the object to be used only for direct calls
+to that member, so the suggestion can bind the receiver without capturing a property that
+might change. A `readonly` type alone does not guarantee a stable property.
+
+The rule also checks `test` calls on regular expression literals without the global or
+sticky flag. If the option is `false`, only calls of identifiers are checked.
 
 #### ❌ Incorrect
 
@@ -84,8 +96,8 @@ If `false`, only calls of identifiers are checked.
 ```ts
 /* eslint functional/prefer-tacit: ["error", { "checkMemberExpressions": true }] */
 
-const bar: { readonly f: (x: number) => number } = {
-  f(x) {
+const bar = {
+  f(x: number) {
     return x + 1;
   },
 };
@@ -98,8 +110,8 @@ const foo = [1, 2, 3].map((x) => bar.f(x));
 ```ts
 /* eslint functional/prefer-tacit: ["error", { "checkMemberExpressions": true }] */
 
-const bar: { readonly f: (x: number) => number } = {
-  f(x) {
+const bar = {
+  f(x: number) {
     return x + 1;
   },
 };

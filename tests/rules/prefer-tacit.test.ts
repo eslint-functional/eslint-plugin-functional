@@ -14,7 +14,7 @@ describe(name, () => {
       configs: typescriptConfig,
     });
 
-    it('reports functions that can "safely" be changed', async () => {
+    it("reports visible functions and const aliases", async () => {
       const invalidResult1 = await invalid({
         code: dedent`
           function f(x) {}
@@ -26,22 +26,89 @@ describe(name, () => {
 
       const invalidResult2 = await invalid({
         code: dedent`
-          const foo = ["a", "b"].map(x => encodeURIComponent(x));
+          const f = (value: number) => value * 2;
+          const alias = f;
+          const next = alias;
+          export const result = [2].map(value => next(value));
         `,
         errors: ["generic"],
       });
       expect(invalidResult2.result).toMatchSnapshot();
     });
 
-    it("reports functions that are just instantiations", async () => {
+    it("keeps the Boolean wrapper because the implementation is built-in", async () => {
+      await valid(dedent`
+        const foo = [1, 2, 3].map(x => Boolean(x));
+      `);
+    });
+
+    it("keeps wrappers around other built-ins", async () => {
+      await valid({
+        code: dedent`
+          const foo = [2].map(x => Math.abs(x));
+        `,
+        options: [{ checkMemberExpressions: true }],
+      });
+    });
+
+    it("reports function declarations that are just instantiations", async () => {
       const invalidResult = await invalid({
         code: dedent`
-          function f<T>(x: T): T { return x; }
-          const foo = (x: number) => f<number>(x);
+          function f<T>(x: T): T {}
+          function foo(x) { return f<number>(x); }
         `,
         errors: ["generic"],
       });
       expect(invalidResult.result).toMatchSnapshot();
+    });
+
+    it("keeps wrappers around let bindings even without reassignment", async () => {
+      await valid(dedent`
+        let f: (value: number) => number = (...values: number[]) => values.length;
+        export const result = [2].map(value => f(value));
+      `);
+    });
+
+    it("keeps wrappers around conditional initializers", async () => {
+      await valid(dedent`
+        const cond = Math.random() > 0.5;
+        const g = (value: number) => value;
+        const h: (value: number) => number = (...values: number[]) => values.length;
+        const f = cond ? g : h;
+        export const result = [2].map(value => f(value));
+      `);
+    });
+
+    it("keeps wrappers around factory results", async () => {
+      await valid(dedent`
+        function make(): (value: number) => number {
+          return (...values: number[]) => values.length;
+        }
+        const f = make();
+        export const result = [2].map(value => f(value));
+      `);
+    });
+
+    it("keeps wrappers around aliases of object properties", async () => {
+      await valid(dedent`
+        const o: { f: (value: number) => number } = { f: (...values) => values.length };
+        const f = o.f;
+        export const result = [2].map(value => f(value));
+      `);
+    });
+
+    it("keeps wrappers around destructured const bindings", async () => {
+      await valid(dedent`
+        const { f } = { f: (v: number) => v };
+        const cb = (v: number) => f(v);
+      `);
+    });
+
+    it("keeps wrappers around declarations without a local implementation", async () => {
+      await valid(dedent`
+        declare function f(value: number): number;
+        const cb = (value: number) => f(value);
+      `);
     });
 
     it("doesn't report functions without type defs", async () => {
@@ -197,6 +264,23 @@ describe(name, () => {
       `);
     });
 
+    it("keeps declarations called early through another hoisted function", async () => {
+      await valid(dedent`
+        function double(value: number) { return value * 2; }
+        export const result = run();
+        function callback(value: number) { return double(value); }
+        function run() { return callback(3); }
+      `);
+    });
+
+    it("keeps function declarations exported through a specifier", async () => {
+      await valid(dedent`
+        function double(value: number) { return value * 2; }
+        function callback(value: number) { return double(value); }
+        export { callback };
+      `);
+    });
+
     it("keeps wrappers around references read at call time", async () => {
       await valid(dedent`
         import { isAbsolute } from "node:path";
@@ -319,8 +403,8 @@ describe(name, () => {
         it("doesn't report member expressions when disabled", async () => {
           await valid({
             code: dedent`
-              declare const a: { readonly b: (arg: string) => string };
-              const foo = (x: string) => a.b(x);
+              declare const a: { b(arg: string): string; };
+              function foo(x) { return a.b(x); }
             `,
             options: [{ checkMemberExpressions: false }],
           });
@@ -333,11 +417,76 @@ describe(name, () => {
           });
         });
 
-        it("report member expressions when enabled", async () => {
+        it("keeps declared methods because their implementation is not visible", async () => {
+          await valid({
+            code: dedent`
+              declare const a: { b(arg: string): string; };
+              function foo(x) { return a.b(x); }
+            `,
+            options: [{ checkMemberExpressions: true }],
+          });
+        });
+
+        it("keeps a readonly alias of a mutable member", async () => {
+          await valid({
+            code: dedent`
+              const obj = { f: (v: number) => v };
+              const a: { readonly f: (v: number) => number } = obj;
+              const cb = (v: number) => a.f(v);
+              obj.f = v => v * 2;
+              export const result = cb(2);
+            `,
+            options: [{ checkMemberExpressions: true }],
+          });
+        });
+
+        it("keeps a local object method that is reassigned", async () => {
+          await valid({
+            code: dedent`
+              const box = { f(v: number) { return v; } };
+              const cb = (v: number) => box.f(v);
+              box.f = v => v * 2;
+              export const result = cb(2);
+            `,
+            options: [{ checkMemberExpressions: true }],
+          });
+        });
+
+        it("keeps members whose type hides a rest parameter", async () => {
+          await valid({
+            code: dedent`
+              const box: { readonly f: (v: number) => number } = {
+                f: (...values: number[]) => values.length,
+              };
+              export const result = [2].map(v => box.f(v));
+            `,
+            options: [{ checkMemberExpressions: true }],
+          });
+        });
+
+        it("keeps methods that observe the receiver or arguments", async () => {
+          await valid({
+            code: dedent`
+              const box = { offset: 1, f(v: number) { return this.offset + v; } };
+              const cb = (v: number) => box.f(v);
+            `,
+            options: [{ checkMemberExpressions: true }],
+          });
+
+          await valid({
+            code: dedent`
+              const box = { f(v: number) { return arguments.length + v; } };
+              const cb = (v: number) => box.f(v);
+            `,
+            options: [{ checkMemberExpressions: true }],
+          });
+        });
+
+        it("reports stable local methods and regular expression tests", async () => {
           const invalidResult1 = await invalid({
             code: dedent`
-              declare const a: { readonly b: (arg: string) => string };
-              const foo = (x: string) => a.b(x);
+              const box = { f(v: number) { return v; } };
+              const cb = (v: number) => box.f(v);
             `,
             options: [{ checkMemberExpressions: true }],
             errors: ["generic"],

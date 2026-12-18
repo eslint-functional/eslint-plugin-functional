@@ -1,12 +1,12 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`prefer-tacit > typescript > options > checkMemberExpressions > report member expressions when enabled 1`] = `
+exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports stable local methods and regular expression tests 1`] = `
 {
   "fixed": false,
   "messages": [
     {
-      "column": 13,
-      "endColumn": 34,
+      "column": 12,
+      "endColumn": 35,
       "endLine": 2,
       "line": 2,
       "message": "Potentially unnecessary function wrapper.",
@@ -18,25 +18,25 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              70,
-              91,
+              55,
+              78,
             ],
-            "text": "a.b.bind(a)",
+            "text": "box.f.bind(box)",
           },
           "messageId": "genericSuggestion",
         },
       ],
     },
   ],
-  "output": "declare const a: { readonly b: (arg: string) => string };
-const foo = (x: string) => a.b(x);",
+  "output": "const box = { f(v: number) { return v; } };
+const cb = (v: number) => box.f(v);",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 13,
-          "endColumn": 34,
+          "column": 12,
+          "endColumn": 35,
           "endLine": 2,
           "line": 2,
           "message": "Potentially unnecessary function wrapper.",
@@ -48,24 +48,24 @@ const foo = (x: string) => a.b(x);",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  70,
-                  91,
+                  55,
+                  78,
                 ],
-                "text": "a.b.bind(a)",
+                "text": "box.f.bind(box)",
               },
               "messageId": "genericSuggestion",
             },
           ],
         },
       ],
-      "output": "declare const a: { readonly b: (arg: string) => string };
-const foo = (x: string) => a.b(x);",
+      "output": "const box = { f(v: number) { return v; } };
+const cb = (v: number) => box.f(v);",
     },
   ],
 }
 `;
 
-exports[`prefer-tacit > typescript > options > checkMemberExpressions > report member expressions when enabled 2`] = `
+exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports stable local methods and regular expression tests 2`] = `
 {
   "fixed": false,
   "messages": [
@@ -128,13 +128,13 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > report m
 }
 `;
 
-exports[`prefer-tacit > typescript > reports functions that are just instantiations 1`] = `
+exports[`prefer-tacit > typescript > reports function declarations that are just instantiations 1`] = `
 {
   "fixed": false,
   "messages": [
     {
-      "column": 13,
-      "endColumn": 40,
+      "column": 1,
+      "endColumn": 41,
       "endLine": 2,
       "line": 2,
       "message": "Potentially unnecessary function wrapper.",
@@ -146,25 +146,25 @@ exports[`prefer-tacit > typescript > reports functions that are just instantiati
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              49,
-              76,
+              26,
+              66,
             ],
-            "text": "f<number>",
+            "text": "const foo = f<number>;",
           },
           "messageId": "genericSuggestion",
         },
       ],
     },
   ],
-  "output": "function f<T>(x: T): T { return x; }
-const foo = (x: number) => f<number>(x);",
+  "output": "function f<T>(x: T): T {}
+function foo(x) { return f<number>(x); }",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 13,
-          "endColumn": 40,
+          "column": 1,
+          "endColumn": 41,
           "endLine": 2,
           "line": 2,
           "message": "Potentially unnecessary function wrapper.",
@@ -176,24 +176,24 @@ const foo = (x: number) => f<number>(x);",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  49,
-                  76,
+                  26,
+                  66,
                 ],
-                "text": "f<number>",
+                "text": "const foo = f<number>;",
               },
               "messageId": "genericSuggestion",
             },
           ],
         },
       ],
-      "output": "function f<T>(x: T): T { return x; }
-const foo = (x: number) => f<number>(x);",
+      "output": "function f<T>(x: T): T {}
+function foo(x) { return f<number>(x); }",
     },
   ],
 }
 `;
 
-exports[`prefer-tacit > typescript > reports functions that can "safely" be changed 1`] = `
+exports[`prefer-tacit > typescript > reports visible functions and const aliases 1`] = `
 {
   "fixed": false,
   "messages": [
@@ -258,15 +258,15 @@ const foo = x => f(x);",
 }
 `;
 
-exports[`prefer-tacit > typescript > reports functions that can "safely" be changed 2`] = `
+exports[`prefer-tacit > typescript > reports visible functions and const aliases 2`] = `
 {
   "fixed": false,
   "messages": [
     {
-      "column": 28,
-      "endColumn": 54,
-      "endLine": 1,
-      "line": 1,
+      "column": 31,
+      "endColumn": 51,
+      "endLine": 4,
+      "line": 4,
       "message": "Potentially unnecessary function wrapper.",
       "messageId": "generic",
       "ruleId": "prefer-tacit",
@@ -276,26 +276,29 @@ exports[`prefer-tacit > typescript > reports functions that can "safely" be chan
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              27,
-              53,
+              107,
+              127,
             ],
-            "text": "encodeURIComponent",
+            "text": "next",
           },
           "messageId": "genericSuggestion",
         },
       ],
     },
   ],
-  "output": "const foo = ["a", "b"].map(x => encodeURIComponent(x));",
+  "output": "const f = (value: number) => value * 2;
+const alias = f;
+const next = alias;
+export const result = [2].map(value => next(value));",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 28,
-          "endColumn": 54,
-          "endLine": 1,
-          "line": 1,
+          "column": 31,
+          "endColumn": 51,
+          "endLine": 4,
+          "line": 4,
           "message": "Potentially unnecessary function wrapper.",
           "messageId": "generic",
           "ruleId": "rule-to-test/prefer-tacit",
@@ -305,17 +308,20 @@ exports[`prefer-tacit > typescript > reports functions that can "safely" be chan
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  27,
-                  53,
+                  107,
+                  127,
                 ],
-                "text": "encodeURIComponent",
+                "text": "next",
               },
               "messageId": "genericSuggestion",
             },
           ],
         },
       ],
-      "output": "const foo = ["a", "b"].map(x => encodeURIComponent(x));",
+      "output": "const f = (value: number) => value * 2;
+const alias = f;
+const next = alias;
+export const result = [2].map(value => next(value));",
     },
   ],
 }
