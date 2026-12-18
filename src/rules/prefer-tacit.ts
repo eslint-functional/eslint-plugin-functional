@@ -92,30 +92,34 @@ const meta: NamedCreateRuleCustomMeta<keyof typeof errorMessages, RawOptions> = 
 
 type Context = Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>;
 
-const findVariable = (identifier: TSESTree.Identifier, wrapper: ESFunction, context: Context) => {
-  const variable = ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
-  const scope = variable?.scope.block;
-  return scope !== undefined &&
-    !context.sourceCode
-      .getAncestors(wrapper)
-      .some(
-        (ancestor) =>
-          ancestor.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration &&
-          ancestor !== scope &&
-          ancestor.range[0] >= scope.range[0],
-      )
-    ? variable
-    : undefined;
-};
+const findVariable = (identifier: TSESTree.Identifier, context: Context) =>
+  ASTUtils.findVariable(context.sourceCode.getScope(identifier), identifier);
 
 const getConstDefinition = (identifier: TSESTree.Identifier, wrapper: ESFunction, context: Context) => {
-  const [definition] = findVariable(identifier, wrapper, context)?.defs ?? [];
-  return definition?.type === "Variable" &&
-    definition.parent.kind === "const" &&
-    definition.node.id === definition.name &&
-    definition.node.range[1] <= identifier.range[0]
-    ? definition
-    : undefined;
+  const variable = findVariable(identifier, context);
+  const [definition] = variable?.defs ?? [];
+  if (
+    variable === null ||
+    definition?.type !== "Variable" ||
+    definition.parent.kind !== "const" ||
+    definition.node.id !== definition.name ||
+    definition.node.range[1] > identifier.range[0]
+  ) {
+    return undefined;
+  }
+
+  const scope = variable.scope.block;
+  const ancestors = context.sourceCode.getAncestors(wrapper);
+  const declarationParent = definition.parent.parent;
+  const crossesFunction = ancestors.some(
+    (ancestor) =>
+      ancestor.type === TSESTree.AST_NODE_TYPES.FunctionDeclaration &&
+      ancestor !== scope &&
+      ancestor.range[0] >= scope.range[0],
+  );
+  const crossesSwitchCase =
+    declarationParent?.type === TSESTree.AST_NODE_TYPES.SwitchCase && !ancestors.includes(declarationParent);
+  return crossesFunction || crossesSwitchCase ? undefined : definition;
 };
 
 const observesCall = (node: TSNode): boolean =>
@@ -186,7 +190,7 @@ const canBindMember = (
     (entry.value.type === TSESTree.AST_NODE_TYPES.ArrowFunctionExpression ||
       entry.value.type === TSESTree.AST_NODE_TYPES.FunctionExpression) &&
     canForwardImplementation(entry.value, arity, context) &&
-    findVariable(object, wrapper, context)?.references.every(({ identifier, init }) => {
+    findVariable(object, context)?.references.every(({ identifier, init }) => {
       const access = identifier.parent;
       return (
         init === true ||
@@ -235,7 +239,7 @@ const canForwardCall = (
     return canBindMember(callee, wrapper, arity, context);
   }
 
-  const variable = findVariable(callee, wrapper, context);
+  const variable = findVariable(callee, context);
   const [definition] = variable?.defs ?? [];
   if (definition?.type === "FunctionName") {
     return (
