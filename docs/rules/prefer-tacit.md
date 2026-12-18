@@ -29,8 +29,22 @@ default, or rest parameters, and implementations that read `this` or `arguments`
 For example, a wrapper around `parseInt` protects it from receiving the array index as
 its radix when used with `map`.
 
-A function declaration wrapper can be rewritten to a `const` when it has no references
-before its declaration and is not exported.
+The rule skips generic callees that need type argument inference, callees with union
+types or construct signatures, and wrappers whose parameter or return annotations differ
+from the forwarded signature.
+
+A function declaration wrapper can be rewritten to a `const` at program or block scope
+when it is non-exported, has no earlier references or writes, and has no references inside later
+hoisted functions. The rule also skips a wrapper when a hoisted function declaration
+lies between it and the scope that declares its callee, an alias, or its member receiver.
+The wrapper may be created before those bindings are initialized. The rule also leaves
+method and accessor declarations in place.
+
+The rule does not analyze code executed by direct `eval`, such as
+`eval("arguments.length")` in a callee. A rewrite changes the function's identity
+and can change its `.name`, `.prototype`, and whether it can be called with `new`. Replacing
+a function declaration with `const C = f` makes `new C()` use the construction behavior of
+`f`, which may reject construction.
 
 ### ❌ Incorrect
 
