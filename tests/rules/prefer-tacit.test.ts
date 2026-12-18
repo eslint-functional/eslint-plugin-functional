@@ -647,6 +647,26 @@ describe(name, () => {
       });
     });
 
+    it.each([
+      'globalThis.lib.f = cb => (cb as (a: string, b: number) => string)("x", 1);',
+      'globalThis.lib = { f: cb => (cb as (a: string, b: number) => string)("x", 1) };',
+    ])("keeps a callback to a global var receiver modified through globalThis wrapped (%s)", async (patch) => {
+      const code = dedent`
+        declare global {
+          var lib: { f: (cb: (a: string) => string) => string };
+        }
+        ${patch}
+        function g(a: string, b?: number) { return b === undefined ? "one" : "two"; }
+        export const result = lib.f((a: string) => g(a));
+      `;
+      await valid(code);
+      expect(await evaluateResult(code, { lib: {} })).toEqual({ ok: true, value: "one" });
+      expect(await evaluateResult(code.replace("(a: string) => g(a)", "g"), { lib: {} })).toEqual({
+        ok: true,
+        value: "two",
+      });
+    });
+
     it("reports parseInt when passed directly to a declared constructor", async () => {
       await checkRewrite(
         {

@@ -39,6 +39,7 @@ A wrapper passed directly to a call or constructor declared in a declaration fil
 ambient declaration can use relaxed arity checks. The called binding or member receiver
 must resolve to a declaration-only symbol. References to a member receiver must be plain
 member reads so that writes, deletions, and passing the receiver elsewhere block the relaxation.
+A `var` receiver qualifies only if all its declarations come from TypeScript's default libraries.
 
 Every overload must agree on the callback's arity at the wrapper's argument position.
 At that position, each overload must accept a callback with one call signature, no optional

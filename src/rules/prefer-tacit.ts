@@ -236,7 +236,7 @@ const canTrustDeclaration = (
   callee: TSESTree.Identifier,
   thisParameter: TSSymbol | undefined,
   context: Context,
-  allowsVar = false,
+  allowsDefaultLibraryVar = false,
 ) => {
   if (typescript === undefined) {
     return false;
@@ -263,6 +263,9 @@ const canTrustDeclaration = (
     return false;
   }
 
+  const allowsVar =
+    allowsDefaultLibraryVar &&
+    declarations.every((declaration) => program.isSourceFileDefaultLibrary(declaration.getSourceFile()));
   const {
     NodeFlags,
     isFunctionDeclaration,
