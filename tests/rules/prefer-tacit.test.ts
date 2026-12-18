@@ -1,10 +1,23 @@
+import { runInNewContext } from "node:vm";
+
 import dedent from "dedent";
 import { createRuleTester } from "eslint-vitest-rule-tester";
+import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { name, rule } from "#/rules/prefer-tacit";
 
 import { typescriptConfig } from "../utils/configs";
+
+const evaluateResult = (code: string): unknown => {
+  const { outputText } = transpileModule(code, {
+    compilerOptions: {
+      module: ModuleKind.CommonJS,
+      target: ScriptTarget.ESNext,
+    },
+  });
+  return runInNewContext(`${outputText}\nexports.result;`, { exports: {} });
+};
 
 describe(name, () => {
   describe("typescript", () => {
@@ -14,17 +27,36 @@ describe(name, () => {
       configs: typescriptConfig,
     });
 
+    const checkRewrite = async (testCase: Exclude<Parameters<typeof invalid>[0], string>) => {
+      const { testcase, result } = await invalid(testCase);
+      const { code } = testcase;
+      expect(result).toMatchSnapshot();
+
+      const suggestions = result.messages.flatMap((message) =>
+        (message.suggestions ?? []).map(
+          ({ fix }) => result.output.slice(0, fix.range[0]) + fix.text + result.output.slice(fix.range[1]),
+        ),
+      );
+      const rewrites = result.fixed ? [result.output, ...suggestions] : suggestions;
+      expect(rewrites.length).toBeGreaterThan(0);
+
+      const original = evaluateResult(code);
+      expect(original).toBeDefined();
+      for (const rewrite of rewrites) {
+        expect(evaluateResult(rewrite)).toEqual(original);
+      }
+    };
+
     it("reports visible functions and const aliases", async () => {
-      const invalidResult1 = await invalid({
+      await checkRewrite({
         code: dedent`
-          function f(x) {}
-          const foo = x => f(x);
+          function f(x: number) { return x + 1; }
+          export const result = [1, 3].map(x => f(x));
         `,
         errors: ["generic"],
       });
-      expect(invalidResult1.result).toMatchSnapshot();
 
-      const invalidResult2 = await invalid({
+      await checkRewrite({
         code: dedent`
           const f = (value: number) => value * 2;
           const alias = f;
@@ -33,7 +65,6 @@ describe(name, () => {
         `,
         errors: ["generic"],
       });
-      expect(invalidResult2.result).toMatchSnapshot();
     });
 
     it("keeps the Boolean wrapper because the implementation is built-in", async () => {
@@ -52,21 +83,24 @@ describe(name, () => {
     });
 
     it("reports function declarations that are just instantiations", async () => {
-      const invalidResult = await invalid({
+      await checkRewrite({
         code: dedent`
-          function f<T>(x: T): T {}
-          function foo(x) { return f<number>(x); }
+          function f<T>(x: T): T { return x; }
+          function foo(x: number) { return f<number>(x); }
+          export const result = [1, 3].map(foo);
         `,
         errors: ["generic"],
       });
-      expect(invalidResult.result).toMatchSnapshot();
     });
 
     it("keeps wrappers around let bindings even without reassignment", async () => {
-      await valid(dedent`
+      const code = dedent`
         let f: (value: number) => number = (...values: number[]) => values.length;
         export const result = [2].map(value => f(value));
-      `);
+      `;
+      await valid(code);
+      expect(evaluateResult(code)).toEqual([1]);
+      expect(evaluateResult(code.replace("value => f(value)", "f"))).toEqual([3]);
     });
 
     it("keeps wrappers around conditional initializers", async () => {
@@ -194,17 +228,23 @@ describe(name, () => {
         export const result = callback.length;
       `);
 
-      await valid(dedent`
+      const code = dedent`
         function count(...values: readonly unknown[]) { return values.length; }
         export const result = [2].map(value => count(value));
-      `);
+      `;
+      await valid(code);
+      expect(evaluateResult(code)).toEqual([1]);
+      expect(evaluateResult(code.replace("value => count(value)", "count"))).toEqual([3]);
 
-      await valid(dedent`
+      const optionalCode = dedent`
         function f(value: number, extra?: number) { return extra ?? value; }
         const alias: (value: number) => number = f;
         const next = alias;
         export const result = [2].map(value => next(value));
-      `);
+      `;
+      await valid(optionalCode);
+      expect(evaluateResult(optionalCode)).toEqual([2]);
+      expect(evaluateResult(optionalCode.replace("value => next(value)", "next"))).toEqual([0]);
 
       await valid(dedent`
         const f: (value: number) => number = (value, extra = 9) => value + extra;
@@ -225,10 +265,13 @@ describe(name, () => {
     });
 
     it("keeps wrappers that isolate the receiver or arguments object", async () => {
-      await valid(dedent`
+      const code = dedent`
         function count(value: number) { return value + arguments.length; }
         export const result = [2].map(value => count(value));
-      `);
+      `;
+      await valid(code);
+      expect(evaluateResult(code)).toEqual([3]);
+      expect(evaluateResult(code.replace("value => count(value)", "count"))).toEqual([5]);
 
       await valid(dedent`
         function count(value: number) { return value + arguments.length; }
@@ -252,11 +295,18 @@ describe(name, () => {
     });
 
     it("keeps hoisted and exported function declarations", async () => {
-      await valid(dedent`
+      const code = dedent`
         function double(value: number) { return value * 2; }
         export const result = callback(3);
         function callback(value: number) { return double(value); }
-      `);
+      `;
+      await valid(code);
+      expect(evaluateResult(code)).toEqual(6);
+      expect(() =>
+        evaluateResult(
+          code.replace("function callback(value: number) { return double(value); }", "const callback = double;"),
+        ),
+      ).toThrow("Cannot access 'callback' before initialization");
 
       await valid(dedent`
         function double(value: number) { return value * 2; }
@@ -428,16 +478,16 @@ describe(name, () => {
         });
 
         it("keeps a readonly alias of a mutable member", async () => {
-          await valid({
-            code: dedent`
-              const obj = { f: (v: number) => v };
-              const a: { readonly f: (v: number) => number } = obj;
-              const cb = (v: number) => a.f(v);
-              obj.f = v => v * 2;
-              export const result = cb(2);
-            `,
-            options: [{ checkMemberExpressions: true }],
-          });
+          const code = dedent`
+            const obj = { f: (v: number) => v };
+            const a: { readonly f: (v: number) => number } = obj;
+            const cb = (v: number) => a.f(v);
+            obj.f = v => v * 2;
+            export const result = cb(2);
+          `;
+          await valid({ code, options: [{ checkMemberExpressions: true }] });
+          expect(evaluateResult(code)).toBe(4);
+          expect(evaluateResult(code.replace("(v: number) => a.f(v)", "a.f.bind(a)"))).toBe(2);
         });
 
         it("keeps a local object method that is reassigned", async () => {
@@ -483,24 +533,23 @@ describe(name, () => {
         });
 
         it("reports stable local methods and regular expression tests", async () => {
-          const invalidResult1 = await invalid({
+          await checkRewrite({
             code: dedent`
-              const box = { f(v: number) { return v; } };
+              const box = { f(v: number) { return v * 2; } };
               const cb = (v: number) => box.f(v);
+              export const result = [1, 3].map(cb, { factor: 100 });
             `,
             options: [{ checkMemberExpressions: true }],
             errors: ["generic"],
           });
-          expect(invalidResult1.result).toMatchSnapshot();
 
-          const invalidResult2 = await invalid({
+          await checkRewrite({
             code: dedent`
-              [''].filter(str => /a/.test(str))
+              export const result = ["a", "b"].map(str => /a/.test(str), {});
             `,
             options: [{ checkMemberExpressions: true }],
             errors: ["generic"],
           });
-          expect(invalidResult2.result).toMatchSnapshot();
         });
       });
     });

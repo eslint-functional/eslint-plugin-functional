@@ -18,8 +18,8 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              55,
-              78,
+              59,
+              82,
             ],
             "text": "box.f.bind(box)",
           },
@@ -28,8 +28,9 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
       ],
     },
   ],
-  "output": "const box = { f(v: number) { return v; } };
-const cb = (v: number) => box.f(v);",
+  "output": "const box = { f(v: number) { return v * 2; } };
+const cb = (v: number) => box.f(v);
+export const result = [1, 3].map(cb, { factor: 100 });",
   "steps": [
     {
       "fixed": false,
@@ -48,8 +49,8 @@ const cb = (v: number) => box.f(v);",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  55,
-                  78,
+                  59,
+                  82,
                 ],
                 "text": "box.f.bind(box)",
               },
@@ -58,8 +59,9 @@ const cb = (v: number) => box.f(v);",
           ],
         },
       ],
-      "output": "const box = { f(v: number) { return v; } };
-const cb = (v: number) => box.f(v);",
+      "output": "const box = { f(v: number) { return v * 2; } };
+const cb = (v: number) => box.f(v);
+export const result = [1, 3].map(cb, { factor: 100 });",
     },
   ],
 }
@@ -70,8 +72,8 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
   "fixed": false,
   "messages": [
     {
-      "column": 13,
-      "endColumn": 33,
+      "column": 38,
+      "endColumn": 58,
       "endLine": 1,
       "line": 1,
       "message": "Potentially unnecessary function wrapper.",
@@ -83,8 +85,8 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              12,
-              32,
+              37,
+              57,
             ],
             "text": "/a/.test.bind(/a/)",
           },
@@ -93,14 +95,14 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
       ],
     },
   ],
-  "output": "[''].filter(str => /a/.test(str))",
+  "output": "export const result = ["a", "b"].map(str => /a/.test(str), {});",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 13,
-          "endColumn": 33,
+          "column": 38,
+          "endColumn": 58,
           "endLine": 1,
           "line": 1,
           "message": "Potentially unnecessary function wrapper.",
@@ -112,8 +114,8 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  12,
-                  32,
+                  37,
+                  57,
                 ],
                 "text": "/a/.test.bind(/a/)",
               },
@@ -122,7 +124,7 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
           ],
         },
       ],
-      "output": "[''].filter(str => /a/.test(str))",
+      "output": "export const result = ["a", "b"].map(str => /a/.test(str), {});",
     },
   ],
 }
@@ -134,7 +136,7 @@ exports[`prefer-tacit > typescript > reports function declarations that are just
   "messages": [
     {
       "column": 1,
-      "endColumn": 41,
+      "endColumn": 49,
       "endLine": 2,
       "line": 2,
       "message": "Potentially unnecessary function wrapper.",
@@ -146,8 +148,8 @@ exports[`prefer-tacit > typescript > reports function declarations that are just
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              26,
-              66,
+              37,
+              85,
             ],
             "text": "const foo = f<number>;",
           },
@@ -156,15 +158,16 @@ exports[`prefer-tacit > typescript > reports function declarations that are just
       ],
     },
   ],
-  "output": "function f<T>(x: T): T {}
-function foo(x) { return f<number>(x); }",
+  "output": "function f<T>(x: T): T { return x; }
+function foo(x: number) { return f<number>(x); }
+export const result = [1, 3].map(foo);",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
           "column": 1,
-          "endColumn": 41,
+          "endColumn": 49,
           "endLine": 2,
           "line": 2,
           "message": "Potentially unnecessary function wrapper.",
@@ -176,8 +179,8 @@ function foo(x) { return f<number>(x); }",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  26,
-                  66,
+                  37,
+                  85,
                 ],
                 "text": "const foo = f<number>;",
               },
@@ -186,8 +189,9 @@ function foo(x) { return f<number>(x); }",
           ],
         },
       ],
-      "output": "function f<T>(x: T): T {}
-function foo(x) { return f<number>(x); }",
+      "output": "function f<T>(x: T): T { return x; }
+function foo(x: number) { return f<number>(x); }
+export const result = [1, 3].map(foo);",
     },
   ],
 }
@@ -198,8 +202,8 @@ exports[`prefer-tacit > typescript > reports visible functions and const aliases
   "fixed": false,
   "messages": [
     {
-      "column": 13,
-      "endColumn": 22,
+      "column": 34,
+      "endColumn": 43,
       "endLine": 2,
       "line": 2,
       "message": "Potentially unnecessary function wrapper.",
@@ -211,8 +215,8 @@ exports[`prefer-tacit > typescript > reports visible functions and const aliases
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              29,
-              38,
+              73,
+              82,
             ],
             "text": "f",
           },
@@ -221,15 +225,15 @@ exports[`prefer-tacit > typescript > reports visible functions and const aliases
       ],
     },
   ],
-  "output": "function f(x) {}
-const foo = x => f(x);",
+  "output": "function f(x: number) { return x + 1; }
+export const result = [1, 3].map(x => f(x));",
   "steps": [
     {
       "fixed": false,
       "messages": [
         {
-          "column": 13,
-          "endColumn": 22,
+          "column": 34,
+          "endColumn": 43,
           "endLine": 2,
           "line": 2,
           "message": "Potentially unnecessary function wrapper.",
@@ -241,8 +245,8 @@ const foo = x => f(x);",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  29,
-                  38,
+                  73,
+                  82,
                 ],
                 "text": "f",
               },
@@ -251,8 +255,8 @@ const foo = x => f(x);",
           ],
         },
       ],
-      "output": "function f(x) {}
-const foo = x => f(x);",
+      "output": "function f(x: number) { return x + 1; }
+export const result = [1, 3].map(x => f(x));",
     },
   ],
 }
