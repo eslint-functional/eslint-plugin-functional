@@ -1,5 +1,135 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`prefer-tacit > typescript > compares resolved results and thrown errors 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 46,
+      "endColumn": 68,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              107,
+              129,
+            ],
+            "text": "double",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const double = (value: number) => Promise.resolve(value * 2);
+export const result = Promise.all([1, 3].map(value => double(value)));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 46,
+          "endColumn": 68,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  107,
+                  129,
+                ],
+                "text": "double",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const double = (value: number) => Promise.resolve(value * 2);
+export const result = Promise.all([1, 3].map(value => double(value)));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > compares resolved results and thrown errors 2`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 31,
+      "endColumn": 51,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              102,
+              122,
+            ],
+            "text": "fail",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "function fail(value: number): never { throw new Error(String(value)); }
+export const result = [1].map(value => fail(value));",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 31,
+          "endColumn": 51,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  102,
+                  122,
+                ],
+                "text": "fail",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "function fail(value: number): never { throw new Error(String(value)); }
+export const result = [1].map(value => fail(value));",
+    },
+  ],
+}
+`;
+
 exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports stable local methods and regular expression tests 1`] = `
 {
   "fixed": false,
@@ -326,6 +456,77 @@ export const result = [2].map(value => next(value));",
 const alias = f;
 const next = alias;
 export const result = [2].map(value => next(value));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports wrappers around consts initialized in the same function 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 10,
+      "endColumn": 42,
+      "endLine": 4,
+      "line": 4,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              118,
+              150,
+            ],
+            "text": "double",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "export const result = [1, 3].map(setup());
+function setup() {
+  const double = (value: number) => value * 2;
+  return (value: number) => double(value);
+}",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 10,
+          "endColumn": 42,
+          "endLine": 4,
+          "line": 4,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  118,
+                  150,
+                ],
+                "text": "double",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "export const result = [1, 3].map(setup());
+function setup() {
+  const double = (value: number) => value * 2;
+  return (value: number) => double(value);
+}",
     },
   ],
 }

@@ -1,22 +1,61 @@
+import { isNativeError } from "node:util/types";
 import { runInNewContext } from "node:vm";
 
 import dedent from "dedent";
 import { createRuleTester } from "eslint-vitest-rule-tester";
-import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
+import {
+  type CompilerOptions,
+  ModuleKind,
+  ScriptTarget,
+  createCompilerHost,
+  createProgram,
+  createSourceFile,
+  flattenDiagnosticMessageText,
+  getPreEmitDiagnostics,
+  transpileModule,
+} from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { name, rule } from "#/rules/prefer-tacit";
 
 import { typescriptConfig } from "../utils/configs";
 
-const evaluateResult = (code: string): unknown => {
+type Outcome = { readonly ok: true; readonly value: unknown } | { readonly error: string };
+
+const evaluateResult = async (code: string): Promise<Outcome> => {
   const { outputText } = transpileModule(code, {
     compilerOptions: {
       module: ModuleKind.CommonJS,
       target: ScriptTarget.ESNext,
     },
   });
-  return runInNewContext(`${outputText}\nexports.result;`, { exports: {} });
+  try {
+    const result: unknown = runInNewContext(`${outputText}\nexports.result;`, { exports: {} });
+    return { ok: true, value: await Promise.resolve(result) };
+  } catch (error) {
+    return { error: isNativeError(error) ? `${error.name}: ${error.message}` : String(error) };
+  }
+};
+
+const checkTypes = (code: string): void => {
+  const fileName = "prefer-tacit-rewrite.ts";
+  const options: CompilerOptions = {
+    strict: true,
+    noEmit: true,
+    target: ScriptTarget.ESNext,
+    types: [],
+  };
+  const host = createCompilerHost(options);
+  const program = createProgram([fileName], options, {
+    ...host,
+    getSourceFile: (path, version, onError, shouldCreateNewSourceFile) =>
+      path === fileName
+        ? createSourceFile(path, code, version)
+        : host.getSourceFile(path, version, onError, shouldCreateNewSourceFile),
+  });
+  expect(
+    getPreEmitDiagnostics(program).map(({ messageText }) => flattenDiagnosticMessageText(messageText, "\n")),
+  ).toEqual([]);
 };
 
 describe(name, () => {
@@ -40,11 +79,16 @@ describe(name, () => {
       const rewrites = result.fixed ? [result.output, ...suggestions] : suggestions;
       expect(rewrites.length).toBeGreaterThan(0);
 
-      const original = evaluateResult(code);
-      expect(original).toBeDefined();
-      for (const rewrite of rewrites) {
-        expect(evaluateResult(rewrite)).toEqual(original);
+      const original = await evaluateResult(code);
+      if ("ok" in original) {
+        expect(original.value).toBeDefined();
       }
+      await Promise.all(
+        rewrites.map(async (rewrite) => {
+          checkTypes(rewrite);
+          expect(await evaluateResult(rewrite)).toEqual(original);
+        }),
+      );
     };
 
     it("reports visible functions and const aliases", async () => {
@@ -93,14 +137,103 @@ describe(name, () => {
       });
     });
 
+    it("compares resolved results and thrown errors", async () => {
+      await checkRewrite({
+        code: dedent`
+          const double = (value: number) => Promise.resolve(value * 2);
+          export const result = Promise.all([1, 3].map(value => double(value)));
+        `,
+        errors: ["generic"],
+      });
+
+      await checkRewrite({
+        code: dedent`
+          function fail(value: number): never { throw new Error(String(value)); }
+          export const result = [1].map(value => fail(value));
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("reports wrappers around consts initialized in the same function", async () => {
+      await checkRewrite({
+        code: dedent`
+          export const result = [1, 3].map(setup());
+          function setup() {
+            const double = (value: number) => value * 2;
+            return (value: number) => double(value);
+          }
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it.each([
+      {
+        definition: "const double = (v: number) => v * 2;",
+        body: "return [(v: number) => double(v)];",
+        rewrittenBody: "return [double];",
+        binding: "double",
+      },
+      {
+        definition: "const box = { f(v: number) { return v * 2; } };",
+        body: "return [(v: number) => box.f(v)];",
+        rewrittenBody: "return [box.f.bind(box)];",
+        binding: "box",
+      },
+      {
+        definition: "const f = (v: number) => v * 2;",
+        body: "function g(v: number) { return f(v); } return [g];",
+        rewrittenBody: "const g = f; return [g];",
+        binding: "f",
+      },
+      {
+        definition: "const double = (v: number) => v * 2; const alias = double;",
+        body: "return [(v: number) => alias(v)];",
+        rewrittenBody: "return [alias];",
+        binding: "alias",
+      },
+    ])(
+      "keeps wrappers that defer reading $binding in a hoisted function",
+      async ({ definition, body, rewrittenBody, binding }) => {
+        const code = dedent`
+          const hs = setup();
+          ${definition}
+          export const result = hs.map(h => h(3));
+          function setup() { ${body} }
+        `;
+        await valid({ code, options: [{ checkMemberExpressions: true }] });
+        expect(await evaluateResult(code)).toEqual({ ok: true, value: [6] });
+        expect(await evaluateResult(code.replace(body, rewrittenBody))).toEqual({
+          error: `ReferenceError: Cannot access '${binding}' before initialization`,
+        });
+      },
+    );
+
+    it("keeps methods and accessors that forward calls", async () => {
+      await valid(dedent`
+        function f(v: number) { return v * 2; }
+        function getValue() { return 1; }
+        class A {
+          m(v: number) { return f(v); }
+          get x() { return getValue(); }
+        }
+        const box = {
+          m(v: number) { return f(v); },
+          get x() { return getValue(); },
+        };
+        export const result = [new A().m(2), new A().x, box.m(2), box.x];
+      `);
+    });
+
     it("keeps wrappers around let bindings even without reassignment", async () => {
       const code = dedent`
         let f: (value: number) => number = (...values: number[]) => values.length;
         export const result = [2].map(value => f(value));
       `;
       await valid(code);
-      expect(evaluateResult(code)).toEqual([1]);
-      expect(evaluateResult(code.replace("value => f(value)", "f"))).toEqual([3]);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [1] });
+      expect(await evaluateResult(code.replace("value => f(value)", "f"))).toEqual({ ok: true, value: [3] });
     });
 
     it("keeps wrappers around conditional initializers", async () => {
@@ -186,7 +319,7 @@ describe(name, () => {
 
     it("doesn't report functions with optional parameters", async () => {
       await valid(dedent`
-        function f(x: number, y?: nunber) {}
+        function f(x: number, y?: number) {}
         const foo = x => f(x);
       `);
     });
@@ -233,8 +366,8 @@ describe(name, () => {
         export const result = [2].map(value => count(value));
       `;
       await valid(code);
-      expect(evaluateResult(code)).toEqual([1]);
-      expect(evaluateResult(code.replace("value => count(value)", "count"))).toEqual([3]);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [1] });
+      expect(await evaluateResult(code.replace("value => count(value)", "count"))).toEqual({ ok: true, value: [3] });
 
       const optionalCode = dedent`
         function f(value: number, extra?: number) { return extra ?? value; }
@@ -243,8 +376,11 @@ describe(name, () => {
         export const result = [2].map(value => next(value));
       `;
       await valid(optionalCode);
-      expect(evaluateResult(optionalCode)).toEqual([2]);
-      expect(evaluateResult(optionalCode.replace("value => next(value)", "next"))).toEqual([0]);
+      expect(await evaluateResult(optionalCode)).toEqual({ ok: true, value: [2] });
+      expect(await evaluateResult(optionalCode.replace("value => next(value)", "next"))).toEqual({
+        ok: true,
+        value: [0],
+      });
 
       await valid(dedent`
         const f: (value: number) => number = (value, extra = 9) => value + extra;
@@ -270,8 +406,8 @@ describe(name, () => {
         export const result = [2].map(value => count(value));
       `;
       await valid(code);
-      expect(evaluateResult(code)).toEqual([3]);
-      expect(evaluateResult(code.replace("value => count(value)", "count"))).toEqual([5]);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [3] });
+      expect(await evaluateResult(code.replace("value => count(value)", "count"))).toEqual({ ok: true, value: [5] });
 
       await valid(dedent`
         function count(value: number) { return value + arguments.length; }
@@ -279,10 +415,16 @@ describe(name, () => {
         export const result = [2].map(value => alias(value));
       `);
 
-      await valid(dedent`
+      const receiverCode = dedent`
         function f(this: unknown, value: number) { return [typeof this, value]; }
         export const result = [2].map(value => f(value), {});
-      `);
+      `;
+      await valid(receiverCode);
+      expect(await evaluateResult(receiverCode)).toEqual({ ok: true, value: [["undefined", 2]] });
+      expect(await evaluateResult(receiverCode.replace("value => f(value)", "f"))).toEqual({
+        ok: true,
+        value: [["object", 2]],
+      });
     });
 
     it("keeps the overload selected by the wrapper", async () => {
@@ -301,12 +443,12 @@ describe(name, () => {
         function callback(value: number) { return double(value); }
       `;
       await valid(code);
-      expect(evaluateResult(code)).toEqual(6);
-      expect(() =>
-        evaluateResult(
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: 6 });
+      expect(
+        await evaluateResult(
           code.replace("function callback(value: number) { return double(value); }", "const callback = double;"),
         ),
-      ).toThrow("Cannot access 'callback' before initialization");
+      ).toEqual({ error: "ReferenceError: Cannot access 'callback' before initialization" });
 
       await valid(dedent`
         function double(value: number) { return value * 2; }
@@ -486,8 +628,11 @@ describe(name, () => {
             export const result = cb(2);
           `;
           await valid({ code, options: [{ checkMemberExpressions: true }] });
-          expect(evaluateResult(code)).toBe(4);
-          expect(evaluateResult(code.replace("(v: number) => a.f(v)", "a.f.bind(a)"))).toBe(2);
+          expect(await evaluateResult(code)).toEqual({ ok: true, value: 4 });
+          expect(await evaluateResult(code.replace("(v: number) => a.f(v)", "a.f.bind(a)"))).toEqual({
+            ok: true,
+            value: 2,
+          });
         });
 
         it("keeps a local object method that is reassigned", async () => {
