@@ -468,6 +468,85 @@ describe(name, () => {
       `);
     });
 
+    const ambientMapO = "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;";
+    const mapO =
+      <A, B>(f: (a: A) => B) =>
+      (o: A): B =>
+        f(o);
+
+    it("reports parseInt when an ambient callback type supplies one argument", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            ${ambientMapO}
+            export const result = mapO((x: string) => parseInt(x))("10");
+          `,
+          errors: ["generic"],
+        },
+        { mapO },
+      );
+    });
+
+    it("reports a rest callee when an ambient callback type supplies one argument", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            ${ambientMapO}
+            function count(...values: string[]) { return values.length; }
+            export const result = mapO((x: string) => count(x))("10");
+          `,
+          errors: ["generic"],
+        },
+        { mapO },
+      );
+    });
+
+    it("reports a callee with a default parameter and arguments under an ambient callback type", async () => {
+      await checkRewrite(
+        {
+          code: dedent`
+            ${ambientMapO}
+            function count(value: string, extra = 9) { return value.length + extra + arguments.length; }
+            export const result = mapO((x: string) => count(x))("10");
+          `,
+          errors: ["generic"],
+        },
+        { mapO },
+      );
+    });
+
+    it("keeps parseInt wrapped in a callback typed in source", async () => {
+      await valid(dedent`
+        function mapLocal<A, B>(f: (a: A) => B) {
+          return (o: A) => {
+            const result = f(o);
+            return result;
+          };
+        }
+        export const result = mapLocal((x: string) => parseInt(x))("10");
+      `);
+    });
+
+    it("keeps a callee incompatible with an ambient callback type wrapped", async () => {
+      await valid(dedent`
+        declare function mapO(f: (a: string) => number): (o: string) => number;
+        function double(value: number) { return value * 2; }
+        export const result = mapO(x => double(x))("10");
+      `);
+    });
+
+    it("keeps a wrapper when its ambient callback type can omit the argument", async () => {
+      const code = dedent`
+        declare function apply(f: (a?: number) => number): number;
+        function count(...values: (number | undefined)[]) { return values.length; }
+        export const result = apply(x => count(x));
+      `;
+      const bindings = { apply: (f: (a?: number) => number) => f() };
+      await valid(code);
+      expect(await evaluateResult(code, bindings)).toEqual({ ok: true, value: 1 });
+      expect(await evaluateResult(code.replace("x => count(x)", "count"), bindings)).toEqual({ ok: true, value: 0 });
+    });
+
     it("keeps parseInt wrapped because its radix is optional", async () => {
       const code = dedent`
         export const result = ["10", "10"].map(value => parseInt(value));

@@ -260,6 +260,140 @@ exports[`prefer-tacit > typescript > options > checkMemberExpressions > reports 
 }
 `;
 
+exports[`prefer-tacit > typescript > reports a callee with a default parameter and arguments under an ambient callback type 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 28,
+      "endColumn": 51,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              178,
+              201,
+            ],
+            "text": "count",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+function count(value: string, extra = 9) { return value.length + extra + arguments.length; }
+export const result = mapO((x: string) => count(x))("10");",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 28,
+          "endColumn": 51,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  178,
+                  201,
+                ],
+                "text": "count",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+function count(value: string, extra = 9) { return value.length + extra + arguments.length; }
+export const result = mapO((x: string) => count(x))("10");",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a rest callee when an ambient callback type supplies one argument 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 28,
+      "endColumn": 51,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              147,
+              170,
+            ],
+            "text": "count",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+function count(...values: string[]) { return values.length; }
+export const result = mapO((x: string) => count(x))("10");",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 28,
+          "endColumn": 51,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  147,
+                  170,
+                ],
+                "text": "count",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+function count(...values: string[]) { return values.length; }
+export const result = mapO((x: string) => count(x))("10");",
+    },
+  ],
+}
+`;
+
 exports[`prefer-tacit > typescript > reports a wrapper in the same switch case as its callee 1`] = `
 {
   "fixed": false,
@@ -1004,6 +1138,71 @@ export const result = ["/a", "a"].map(value => isAbsolute(value));",
       ],
       "output": "import { isAbsolute } from "node:path";
 export const result = ["/a", "a"].map(value => isAbsolute(value));",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports parseInt when an ambient callback type supplies one argument 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 28,
+      "endColumn": 54,
+      "endLine": 2,
+      "line": 2,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              85,
+              111,
+            ],
+            "text": "parseInt",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+export const result = mapO((x: string) => parseInt(x))("10");",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 28,
+          "endColumn": 54,
+          "endLine": 2,
+          "line": 2,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  85,
+                  111,
+                ],
+                "text": "parseInt",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare function mapO<A, B>(f: (a: A) => B): (o: A) => B;
+export const result = mapO((x: string) => parseInt(x))("10");",
     },
   ],
 }

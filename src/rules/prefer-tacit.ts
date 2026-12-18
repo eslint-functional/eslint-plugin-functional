@@ -8,7 +8,7 @@ import type {
   RuleFix,
   RuleFixer,
 } from "@typescript-eslint/utils/ts-eslint";
-import type { Node as TSNode, Symbol as TSSymbol } from "typescript";
+import type { ParameterDeclaration, Node as TSNode, Symbol as TSSymbol } from "typescript";
 
 import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
@@ -122,26 +122,26 @@ const getConstDefinition = (identifier: TSESTree.Identifier, wrapper: ESFunction
   return crossesFunction || crossesSwitchCase ? undefined : definition;
 };
 
-const observesCall = (node: TSNode): boolean =>
+const isRequiredParameter = (parameter: ParameterDeclaration): boolean =>
+  parameter.questionToken === undefined &&
+  parameter.initializer === undefined &&
+  parameter.dotDotDotToken === undefined;
+
+const observesCall = (node: TSNode, checksArguments: boolean): boolean =>
   typescript !== undefined &&
   (node.kind === typescript.SyntaxKind.ThisKeyword ||
     node.kind === typescript.SyntaxKind.SuperKeyword ||
-    (typescript.isIdentifier(node) && node.text === "arguments") ||
-    typescript.forEachChild(node, (child) => observesCall(child) || undefined) === true);
+    (checksArguments && typescript.isIdentifier(node) && node.text === "arguments") ||
+    typescript.forEachChild(node, (child) => observesCall(child, checksArguments) || undefined) === true);
 
-const canForwardImplementation = (node: ESFunction, arity: number, context: Context): boolean => {
+const canForwardImplementation = (node: ESFunction, arity: number | undefined, context: Context): boolean => {
   const implementation = getParserServices(context).esTreeNodeToTSNodeMap.get(node);
   return (
     typescript !== undefined &&
     typescript.isFunctionLike(implementation) &&
-    implementation.parameters.length === arity &&
-    implementation.parameters.every(
-      (parameter) =>
-        parameter.questionToken === undefined &&
-        parameter.initializer === undefined &&
-        parameter.dotDotDotToken === undefined,
-    ) &&
-    !observesCall(implementation)
+    (arity === undefined ||
+      (implementation.parameters.length === arity && implementation.parameters.every(isRequiredParameter))) &&
+    !observesCall(implementation, arity !== undefined)
   );
 };
 
@@ -206,6 +206,52 @@ const canBindMember = (
   );
 };
 
+const isAmbientDeclaration = (node: TSNode): boolean => {
+  if (typescript === undefined) {
+    return false;
+  }
+
+  return (
+    ((typescript.isFunctionDeclaration(node) ||
+      typescript.isVariableDeclaration(node) ||
+      typescript.isClassDeclaration(node) ||
+      typescript.isModuleDeclaration(node)) &&
+      (typescript.getCombinedModifierFlags(node) & typescript.ModifierFlags.Ambient) !== 0) ||
+    (node.parent !== undefined && isAmbientDeclaration(node.parent))
+  );
+};
+
+const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Identifier, context: Context) => {
+  if (typescript === undefined) {
+    return undefined;
+  }
+
+  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
+  const node = esTreeNodeToTSNodeMap.get(wrapper);
+  if (!typescript.isArrowFunction(node) && !typescript.isFunctionExpression(node)) {
+    return undefined;
+  }
+
+  const checker = program.getTypeChecker();
+  const type = checker.getContextualType(node);
+  const signatures = type?.getCallSignatures();
+  const signature = signatures?.[0];
+  const declaration = signature?.getDeclaration();
+  if (
+    type === undefined ||
+    type.isUnion() ||
+    signatures?.length !== 1 ||
+    signature?.getParameters().length !== wrapper.params.length ||
+    declaration === undefined ||
+    !declaration.parameters.every(isRequiredParameter) ||
+    !(declaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(declaration))
+  ) {
+    return undefined;
+  }
+
+  return checker.isTypeAssignableTo(getTypeOfNode(callee, context), type);
+};
+
 const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbol | undefined, context: Context) => {
   if (typescript === undefined) {
     return false;
@@ -233,8 +279,6 @@ const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbo
   }
 
   const {
-    getCombinedModifierFlags,
-    ModifierFlags,
     NodeFlags,
     isFunctionDeclaration,
     isVariableDeclaration,
@@ -245,7 +289,7 @@ const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbo
   } = typescript;
   return declarations.every((declaration) => {
     const fromDeclarationFile = declaration.getSourceFile().isDeclarationFile;
-    const isAmbient = !isImport && (getCombinedModifierFlags(declaration) & ModifierFlags.Ambient) !== 0;
+    const isAmbient = !isImport && isAmbientDeclaration(declaration);
     if (isVariableDeclaration(declaration)) {
       return (
         (fromDeclarationFile || isAmbient) &&
@@ -266,7 +310,7 @@ const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbo
 const canForwardCall = (
   callee: TSESTree.Identifier | TSESTree.MemberExpression,
   wrapper: ESFunction,
-  arity: number,
+  arity: number | undefined,
   hasExplicitTypeArguments: boolean,
   context: Context,
 ): boolean => {
@@ -277,22 +321,19 @@ const canForwardCall = (
     type.isUnion() ||
     type.getConstructSignatures().length > 0 ||
     signatures.length !== 1 ||
-    signature?.getParameters().length !== arity ||
+    signature === undefined ||
     (!hasExplicitTypeArguments && (signature.getTypeParameters()?.length ?? 0) !== 0) ||
-    !signature
-      .getDeclaration()
-      ?.parameters.every(
-        (parameter) =>
-          parameter.questionToken === undefined &&
-          parameter.initializer === undefined &&
-          parameter.dotDotDotToken === undefined,
-      )
+    (arity !== undefined &&
+      (signature.getParameters().length !== arity ||
+        !signature.getDeclaration()?.parameters.every(isRequiredParameter)))
   ) {
     return false;
   }
 
   if (isMemberExpression(callee)) {
-    return signature.thisParameter === undefined && canBindMember(callee, wrapper, arity, context);
+    return (
+      arity !== undefined && signature.thisParameter === undefined && canBindMember(callee, wrapper, arity, context)
+    );
   }
 
   const variable = findVariable(callee, context);
@@ -383,18 +424,31 @@ const preservesWrapperType = (
   const wrapperPredicate = checker.getTypePredicateOfSignature(wrapper);
   const targetPredicate = checker.getTypePredicateOfSignature(target);
   const targetParameters = target.getParameters();
+  const restParameter =
+    target.getDeclaration()?.parameters.at(-1)?.dotDotDotToken === undefined ? undefined : targetParameters.at(-1);
+  const { IndexKind } = typescript;
   return (
     wrapperPredicate?.kind === targetPredicate?.kind &&
     wrapperPredicate?.type === targetPredicate?.type &&
     wrapperPredicate?.parameterIndex === targetPredicate?.parameterIndex &&
     wrapper.getParameters().every((parameter, index) => {
-      const targetParameter = targetParameters[index];
-      return (
-        tsWrapper.parameters[index]?.type === undefined ||
-        (targetParameter !== undefined &&
-          checker.getTypeOfSymbolAtLocation(parameter, tsWrapper) ===
-            checker.getTypeOfSymbolAtLocation(targetParameter, tsCall.expression))
-      );
+      if (tsWrapper.parameters[index]?.type === undefined) {
+        return true;
+      }
+
+      const targetParameter = targetParameters[index] ?? restParameter;
+      if (targetParameter === undefined) {
+        return false;
+      }
+
+      const targetType = checker.getTypeOfSymbolAtLocation(targetParameter, tsCall.expression);
+      const forwardedType =
+        targetParameter === restParameter
+          ? checker.isArrayType(targetType)
+            ? checker.getIndexTypeOfType(targetType, IndexKind.Number)
+            : undefined
+          : targetType;
+      return checker.getTypeOfSymbolAtLocation(parameter, tsWrapper) === forwardedType;
     })
   );
 };
@@ -471,8 +525,18 @@ function getCallDescriptors(
       return isIdentifier(callArg) && isIdentifier(param) && !param.optional && callArg.name === param.name;
     })
   ) {
+    const declaredCallback = isIdentifier(caller.callee)
+      ? isAssignableToDeclaredCallback(node, caller.callee, context)
+      : undefined;
     if (
-      canForwardCall(caller.callee, node, caller.arguments.length, caller.typeArguments !== undefined, context) &&
+      declaredCallback !== false &&
+      canForwardCall(
+        caller.callee,
+        node,
+        declaredCallback === undefined ? caller.arguments.length : undefined,
+        caller.typeArguments !== undefined,
+        context,
+      ) &&
       preservesWrapperType(node, caller, context)
     ) {
       return [

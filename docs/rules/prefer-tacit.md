@@ -35,6 +35,14 @@ signature must omit the `this` parameter or declare it as `void`.
 For example, a wrapper around `parseInt` protects it from receiving the array index as
 its radix when used with `map`.
 
+When a wrapper has a single contextual call signature from a declaration file or an
+ambient declaration, the signature can establish how many arguments the callback receives.
+If all its parameters are required, it has no rest parameter, and its parameter count
+matches the forwarded argument count, the rule can allow a callee with optional, default,
+or rest parameters or a callee that reads `arguments`. The callee must be a trusted identifier
+assignable to the contextual callback type. Array callbacks such as `map` still use the
+stricter checks because they can pass an index and the array in addition to the element.
+
 The rule skips generic callees that need type argument inference, callees with union
 types or construct signatures, and wrappers whose parameter or return annotations differ
 from the forwarded signature.
@@ -52,6 +60,11 @@ The rule does not analyze code executed by direct `eval`, such as
 and can change its `.name`, `.prototype`, and whether it can be called with `new`. Replacing
 a function declaration with `const C = f` makes `new C()` use the construction behavior of
 `f`, which may reject construction.
+
+A rewrite can also change the function's `.length`. For example, `parseInt.length` is 2,
+whereas a one-parameter wrapper has a length of 1. Express uses callback length to
+identify error middleware. TypeScript callback types cannot express this distinction,
+so the rule cannot detect it.
 
 ### ❌ Incorrect
 
