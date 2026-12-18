@@ -28,6 +28,12 @@ trusts signatures from declaration files and ambient declarations. This includes
 and imports that resolve to declaration files. A declaration that misstates the
 implementation is a bug in the declaration.
 
+Because the rule trusts declared signatures, a stale declaration can let a suggestion change behavior.
+For example, `lib.es5.d.ts` declares the `JSON.parse` reviver with two arguments, `key` and
+`value`, while current V8 also passes a third `context` argument.
+Replacing `JSON.parse(text, (k, v) => rev(k, v))` with `JSON.parse(text, rev)` can change the
+result when `rev` uses that optional third parameter.
+
 The rule skips `eval`, imports that resolve to source files, parameters, destructured
 bindings, and mutable bindings. It also skips overloads, callees with optional, default,
 or rest parameters, and implementations that read `this` or `arguments`. A trusted
