@@ -8,8 +8,9 @@ import type {
   RuleFix,
   RuleFixer,
 } from "@typescript-eslint/utils/ts-eslint";
-import type { ParameterDeclaration, Node as TSNode, Symbol as TSSymbol } from "typescript";
+import type { ParameterDeclaration, Node as TSNode, Symbol as TSSymbol, Type } from "typescript";
 
+import tsApiUtils from "#/conditional-imports/ts-api-utils";
 import typescript from "#/conditional-imports/typescript";
 import { ruleNameScope } from "#/utils/misc";
 import type { ESFunction } from "#/utils/node-types";
@@ -19,6 +20,7 @@ import {
   isCallExpression,
   isIdentifier,
   isMemberExpression,
+  isNewExpression,
   isReturnStatement,
 } from "#/utils/type-guards";
 
@@ -145,6 +147,17 @@ const canForwardImplementation = (node: ESFunction, arity: number | undefined, c
   );
 };
 
+const getNamedMemberAccess = (identifier: TSESTree.Node) => {
+  const access = identifier.parent;
+  return access !== undefined &&
+    isMemberExpression(access) &&
+    access.object === identifier &&
+    !access.computed &&
+    isIdentifier(access.property)
+    ? access
+    : undefined;
+};
+
 const canBindMember = (
   member: TSESTree.MemberExpression,
   wrapper: ESFunction,
@@ -191,12 +204,10 @@ const canBindMember = (
       entry.value.type === TSESTree.AST_NODE_TYPES.FunctionExpression) &&
     canForwardImplementation(entry.value, arity, context) &&
     findVariable(object, context)?.references.every(({ identifier, init }) => {
-      const access = identifier.parent;
+      const access = getNamedMemberAccess(identifier);
       return (
         init === true ||
-        (isMemberExpression(access) &&
-          access.object === identifier &&
-          !access.computed &&
+        (access !== undefined &&
           isIdentifier(access.property) &&
           access.property.name === property.name &&
           isCallExpression(access.parent) &&
@@ -221,7 +232,12 @@ const isAmbientDeclaration = (node: TSNode): boolean => {
   );
 };
 
-const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbol | undefined, context: Context) => {
+const canTrustDeclaration = (
+  callee: TSESTree.Identifier,
+  thisParameter: TSSymbol | undefined,
+  context: Context,
+  allowsVar = false,
+) => {
   if (typescript === undefined) {
     return false;
   }
@@ -267,7 +283,8 @@ const canTrustDeclaration = (callee: TSESTree.Identifier, thisParameter: TSSymbo
         declaration.initializer === undefined &&
         isTSIdentifier(declaration.name) &&
         isVariableDeclarationList(declaration.parent) &&
-        (declaration.parent.flags & NodeFlags.Const) !== 0
+        ((declaration.parent.flags & NodeFlags.Const) !== 0 ||
+          (allowsVar && (declaration.parent.flags & NodeFlags.BlockScoped) === 0))
       );
     }
 
@@ -303,6 +320,50 @@ const canTrustConsumer = (identifier: TSESTree.Identifier, wrapper: ESFunction, 
   );
 };
 
+const canTrustMemberReceiver = (receiver: TSESTree.Identifier, context: Context): boolean => {
+  if (
+    typescript === undefined ||
+    tsApiUtils === undefined ||
+    !canTrustDeclaration(receiver, undefined, context, true)
+  ) {
+    return false;
+  }
+
+  const { esTreeNodeToTSNodeMap } = getParserServices(context);
+  const { isPropertyAccessExpression } = typescript;
+  const { getAccessKind, AccessKind } = tsApiUtils;
+  const references =
+    findVariable(receiver, context)?.references ??
+    context.sourceCode.scopeManager?.globalScope?.through.filter(({ identifier }) => identifier.name === receiver.name);
+  return (
+    references?.every(({ identifier }) => {
+      const member = getNamedMemberAccess(identifier);
+      if (member === undefined) {
+        return false;
+      }
+
+      const access = esTreeNodeToTSNodeMap.get(member);
+      const { parent } = member;
+      return (
+        isPropertyAccessExpression(access) &&
+        getAccessKind(access) === AccessKind.Read &&
+        ((!isCallExpression(parent) && !isNewExpression(parent)) || parent.callee === member)
+      );
+    }) === true
+  );
+};
+
+const getFixedCallbackSignature = (type: Type, arity: number) => {
+  const constituents = type.isUnion() ? type.types : [type];
+  const signatures = constituents.flatMap((part) => part.getCallSignatures());
+  const [signature] = signatures;
+  return signatures.length === 1 &&
+    signature?.getParameters().length === arity &&
+    signature.getDeclaration()?.parameters.every(isRequiredParameter)
+    ? signature
+    : undefined;
+};
+
 const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Identifier, context: Context) => {
   if (typescript === undefined) {
     return undefined;
@@ -323,12 +384,13 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
   }
 
   const { expression } = call;
-  const receiver = tsNodeToESTreeNodeMap.get(
-    typescript.isPropertyAccessExpression(expression) || typescript.isElementAccessExpression(expression)
-      ? expression.expression
-      : expression,
-  );
-  if (!isIdentifier(receiver) || !canTrustConsumer(receiver, wrapper, context)) {
+  const isMember =
+    typescript.isPropertyAccessExpression(expression) || typescript.isElementAccessExpression(expression);
+  const receiver = tsNodeToESTreeNodeMap.get(isMember ? expression.expression : expression);
+  if (
+    !isIdentifier(receiver) ||
+    !(isMember ? canTrustMemberReceiver(receiver, context) : canTrustConsumer(receiver, wrapper, context))
+  ) {
     return undefined;
   }
 
@@ -338,8 +400,17 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
     ? consumer.getConstructSignatures()
     : (typescript.isCallChain(call) ? checker.getNonNullableType(consumer) : consumer).getCallSignatures();
   const consumerDeclaration = checker.getResolvedSignature(call)?.getDeclaration();
+  const argumentIndex = call.arguments.indexOf(node);
   if (
-    signaturesOfConsumer.length !== 1 ||
+    signaturesOfConsumer.length === 0 ||
+    !signaturesOfConsumer.every((signature) => {
+      const parameter = signature.getParameters()[argumentIndex];
+      return (
+        parameter !== undefined &&
+        getFixedCallbackSignature(checker.getTypeOfSymbolAtLocation(parameter, expression), wrapper.params.length) !==
+          undefined
+      );
+    }) ||
     consumerDeclaration === undefined ||
     !(consumerDeclaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(consumerDeclaration))
   ) {
@@ -347,16 +418,11 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
   }
 
   const type = checker.getContextualType(node);
-  const signatures = type?.getCallSignatures();
-  const signature = signatures?.[0];
-  const declaration = signature?.getDeclaration();
+  const declaration =
+    type === undefined ? undefined : getFixedCallbackSignature(type, wrapper.params.length)?.getDeclaration();
   if (
     type === undefined ||
-    type.isUnion() ||
-    signatures?.length !== 1 ||
-    signature?.getParameters().length !== wrapper.params.length ||
     declaration === undefined ||
-    !declaration.parameters.every(isRequiredParameter) ||
     !(declaration.getSourceFile().isDeclarationFile || isAmbientDeclaration(declaration))
   ) {
     return undefined;

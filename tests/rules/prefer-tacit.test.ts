@@ -606,22 +606,45 @@ describe(name, () => {
       );
     });
 
-    it("reports a compatible listener passed to addEventListener", async () => {
-      await checkRewrite(
-        {
-          code: dedent`
-            const observed: string[] = [];
-            function listen(event: MouseEvent) { observed.push(event.type); }
-            addEventListener("click", (event: MouseEvent) => listen(event));
-            export const result = observed;
-          `,
-          errors: ["generic"],
-        },
-        {
-          addEventListener: (type: string, callback: (event: { readonly type: string }) => void) =>
-            void callback({ type }),
-        },
-      );
+    it.each(["addEventListener", "window.addEventListener", "el.addEventListener"])(
+      "reports a listener passed to %s when overloads agree on its arity",
+      async (consumer) => {
+        const dispatch = (type: string, listener: (event: { readonly type: string }) => void) =>
+          void listener({ type });
+        await checkRewrite(
+          {
+            code: dedent`
+              declare const el: HTMLElement;
+              const observed: string[] = [];
+              function listen(event: MouseEvent, extra?: number) {
+                observed.push(extra === undefined ? event.type : "extra");
+              }
+              ${consumer}("click", event => listen(event));
+              export const result = observed;
+            `,
+            errors: ["generic"],
+          },
+          { addEventListener: dispatch, window: { addEventListener: dispatch }, el: { addEventListener: dispatch } },
+        );
+      },
+    );
+
+    it.each([
+      'lib.f = cb => (cb as (a: string, b: number) => string)("x", 1);',
+      'Object.assign(lib, { f: (cb: (a: string, b: number) => string) => cb("x", 1) });',
+    ])("keeps a callback to a declared receiver modified by %s wrapped", async (patch) => {
+      const code = dedent`
+        declare const lib: { f: (cb: (a: string) => string) => string };
+        ${patch}
+        function g(a: string, b?: number) { return b === undefined ? "one" : "two"; }
+        export const result = lib.f((a: string) => g(a));
+      `;
+      await valid(code);
+      expect(await evaluateResult(code, { lib: {} })).toEqual({ ok: true, value: "one" });
+      expect(await evaluateResult(code.replace("(a: string) => g(a)", "g"), { lib: {} })).toEqual({
+        ok: true,
+        value: "two",
+      });
     });
 
     it("reports parseInt when passed directly to a declared constructor", async () => {

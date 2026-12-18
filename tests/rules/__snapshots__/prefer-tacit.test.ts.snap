@@ -327,15 +327,15 @@ export const result = mapO((x: string) => count(x))("10");",
 }
 `;
 
-exports[`prefer-tacit > typescript > reports a compatible listener passed to addEventListener 1`] = `
+exports[`prefer-tacit > typescript > reports a listener passed to addEventListener when overloads agree on its arity 1`] = `
 {
   "fixed": false,
   "messages": [
     {
       "column": 27,
-      "endColumn": 63,
-      "endLine": 3,
-      "line": 3,
+      "endColumn": 49,
+      "endLine": 6,
+      "line": 6,
       "message": "Potentially unnecessary function wrapper.",
       "messageId": "generic",
       "ruleId": "prefer-tacit",
@@ -345,8 +345,8 @@ exports[`prefer-tacit > typescript > reports a compatible listener passed to add
           "desc": "Remove unnecessary function wrapper.",
           "fix": {
             "range": [
-              123,
-              159,
+              204,
+              226,
             ],
             "text": "listen",
           },
@@ -355,9 +355,12 @@ exports[`prefer-tacit > typescript > reports a compatible listener passed to add
       ],
     },
   ],
-  "output": "const observed: string[] = [];
-function listen(event: MouseEvent) { observed.push(event.type); }
-addEventListener("click", (event: MouseEvent) => listen(event));
+  "output": "declare const el: HTMLElement;
+const observed: string[] = [];
+function listen(event: MouseEvent, extra?: number) {
+  observed.push(extra === undefined ? event.type : "extra");
+}
+addEventListener("click", event => listen(event));
 export const result = observed;",
   "steps": [
     {
@@ -365,9 +368,9 @@ export const result = observed;",
       "messages": [
         {
           "column": 27,
-          "endColumn": 63,
-          "endLine": 3,
-          "line": 3,
+          "endColumn": 49,
+          "endLine": 6,
+          "line": 6,
           "message": "Potentially unnecessary function wrapper.",
           "messageId": "generic",
           "ruleId": "rule-to-test/prefer-tacit",
@@ -377,8 +380,8 @@ export const result = observed;",
               "desc": "Remove unnecessary function wrapper.",
               "fix": {
                 "range": [
-                  123,
-                  159,
+                  204,
+                  226,
                 ],
                 "text": "listen",
               },
@@ -387,9 +390,162 @@ export const result = observed;",
           ],
         },
       ],
-      "output": "const observed: string[] = [];
-function listen(event: MouseEvent) { observed.push(event.type); }
-addEventListener("click", (event: MouseEvent) => listen(event));
+      "output": "declare const el: HTMLElement;
+const observed: string[] = [];
+function listen(event: MouseEvent, extra?: number) {
+  observed.push(extra === undefined ? event.type : "extra");
+}
+addEventListener("click", event => listen(event));
+export const result = observed;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a listener passed to el.addEventListener when overloads agree on its arity 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 30,
+      "endColumn": 52,
+      "endLine": 6,
+      "line": 6,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              207,
+              229,
+            ],
+            "text": "listen",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare const el: HTMLElement;
+const observed: string[] = [];
+function listen(event: MouseEvent, extra?: number) {
+  observed.push(extra === undefined ? event.type : "extra");
+}
+el.addEventListener("click", event => listen(event));
+export const result = observed;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 30,
+          "endColumn": 52,
+          "endLine": 6,
+          "line": 6,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  207,
+                  229,
+                ],
+                "text": "listen",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare const el: HTMLElement;
+const observed: string[] = [];
+function listen(event: MouseEvent, extra?: number) {
+  observed.push(extra === undefined ? event.type : "extra");
+}
+el.addEventListener("click", event => listen(event));
+export const result = observed;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a listener passed to window.addEventListener when overloads agree on its arity 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 34,
+      "endColumn": 56,
+      "endLine": 6,
+      "line": 6,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              211,
+              233,
+            ],
+            "text": "listen",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "declare const el: HTMLElement;
+const observed: string[] = [];
+function listen(event: MouseEvent, extra?: number) {
+  observed.push(extra === undefined ? event.type : "extra");
+}
+window.addEventListener("click", event => listen(event));
+export const result = observed;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 34,
+          "endColumn": 56,
+          "endLine": 6,
+          "line": 6,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  211,
+                  233,
+                ],
+                "text": "listen",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "declare const el: HTMLElement;
+const observed: string[] = [];
+function listen(event: MouseEvent, extra?: number) {
+  observed.push(extra === undefined ? event.type : "extra");
+}
+window.addEventListener("click", event => listen(event));
 export const result = observed;",
     },
   ],

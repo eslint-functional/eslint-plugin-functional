@@ -35,15 +35,17 @@ signature must omit the `this` parameter or declare it as `void`.
 For example, a wrapper around `parseInt` protects it from receiving the array index as
 its radix when used with `map`.
 
-A wrapper passed directly to a non-overloaded call or constructor declared in a
-declaration file or ambient declaration can use relaxed arity checks. The called binding
-or member receiver must also resolve to a declaration-only symbol. A type annotation
-from a declaration file does not qualify a local implementation. The callback type
-must have a single declared call signature with only required parameters, no rest parameter,
-and the same parameter count as the wrapper forwards. This allows a trusted identifier callee
-with optional, default, or rest parameters, or one that reads `arguments`, if it is assignable
-to that callback type. Array callbacks such as `map` still use the stricter checks because
-they can pass an index and the array in addition to the element.
+A wrapper passed directly to a call or constructor declared in a declaration file or
+ambient declaration can use relaxed arity checks. The called binding or member receiver
+must resolve to a declaration-only symbol. References to a member receiver must be plain
+member reads so that writes, deletions, and passing the receiver elsewhere block the relaxation.
+
+Every overload must agree on the callback's arity at the wrapper's argument position.
+At that position, each overload must accept a callback with one call signature, no optional
+or rest parameters, and the same parameter count as the wrapper forwards. This allows a trusted identifier
+callee with optional, default, or rest parameters, or one that reads `arguments`, if it
+is assignable to the selected callback type. Array callbacks such as `map` still use the
+stricter checks because they can pass an index and the array in addition to the element.
 
 The rule skips generic callees that need type argument inference, callees with union
 types or construct signatures, and wrappers whose parameter or return annotations differ
