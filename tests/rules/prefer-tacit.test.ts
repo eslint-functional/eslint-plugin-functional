@@ -22,6 +22,23 @@ import { typescriptConfig } from "../utils/configs";
 
 type Outcome = { readonly ok: true; readonly value: unknown } | { readonly error: string };
 
+const resolveResult = async (value: unknown): Promise<unknown> => {
+  const resolved = await Promise.resolve(value);
+  if (Array.isArray(resolved)) {
+    return Promise.all(resolved.map(resolveResult));
+  }
+  if (
+    Object.prototype.toString.call(resolved) === "[object Object]" &&
+    typeof resolved === "object" &&
+    resolved !== null
+  ) {
+    return Object.fromEntries(
+      await Promise.all(Object.entries(resolved).map(async ([key, item]) => [key, await resolveResult(item)])),
+    );
+  }
+  return resolved;
+};
+
 const evaluateResult = async (code: string): Promise<Outcome> => {
   const { outputText } = transpileModule(code, {
     compilerOptions: {
@@ -31,7 +48,7 @@ const evaluateResult = async (code: string): Promise<Outcome> => {
   });
   try {
     const result: unknown = runInNewContext(`${outputText}\nexports.result;`, { exports: {} });
-    return { ok: true, value: await Promise.resolve(result) };
+    return { ok: true, value: await resolveResult(result) };
   } catch (error) {
     return { error: isNativeError(error) ? `${error.name}: ${error.message}` : String(error) };
   }
@@ -150,6 +167,122 @@ describe(name, () => {
         code: dedent`
           function fail(value: number): never { throw new Error(String(value)); }
           export const result = [1].map(value => fail(value));
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("resolves promises nested in arrays and objects", async () => {
+      expect(
+        await evaluateResult(dedent`
+          export const result = [Promise.resolve({ value: [Promise.resolve(2)] })];
+        `),
+      ).toEqual({ ok: true, value: [{ value: [2] }] });
+
+      expect(
+        await evaluateResult(dedent`
+          export const result = { values: [Promise.reject(new Error("nested"))] };
+        `),
+      ).toEqual({ error: "Error: nested" });
+    });
+
+    it("reports calls to function declarations across hoisted functions", async () => {
+      await checkRewrite({
+        code: dedent`
+          function f(v: number) { return v * 2; }
+          function run() { return [1, 3].map(v => f(v)); }
+          export const result = run();
+        `,
+        errors: ["generic"],
+      });
+
+      await checkRewrite({
+        code: dedent`
+          function run() { return [1, 3].map(v => f(v)); }
+          export const result = run();
+          function f(v: number) { return v * 2; }
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("reports calls to a block-scoped function declaration", async () => {
+      await checkRewrite({
+        code: dedent`
+          export const result = run();
+          function run() {
+            if (true) {
+              function h(v: number) { return v * 2; }
+              function mapValues() { return [1, 3].map(v => h(v)); }
+              return mapValues();
+            }
+            return [];
+          }
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("reports calls to a generator declaration through a hoisted function", async () => {
+      await checkRewrite({
+        code: dedent`
+          function* f(v: number) { yield v * 2; }
+          function run() { return [1, 3].map(v => f(v)).map(values => Array.from(values)); }
+          export const result = run();
+        `,
+        errors: ["generic"],
+      });
+    });
+
+    it("keeps an exported function's deferred read of a module const", async () => {
+      await valid(dedent`
+        const f = (v: number) => v * 2;
+        export function run() { return [1, 3].map(v => f(v)); }
+      `);
+    });
+
+    it.each([
+      { definition: "const f = (v: number) => v * 2;", call: "f(v)", replacement: "f", binding: "f" },
+      { definition: "const alias = double;", call: "alias(v)", replacement: "alias", binding: "alias" },
+      {
+        definition: "const box = { f(v: number) { return v * 2; } };",
+        call: "box.f(v)",
+        replacement: "box.f.bind(box)",
+        binding: "box",
+      },
+    ])("keeps reads of $binding deferred across switch cases", async ({ definition, call, replacement, binding }) => {
+      const code = dedent`
+        function pick(n: number) {
+          const double = (v: number) => v * 2;
+          const values: number[] = [];
+          switch (n) {
+            case 1: ${definition}
+            case 2: return values.map(v => ${call});
+          }
+          return [];
+        }
+        export const result = pick(2);
+      `;
+      await valid({ code, options: [{ checkMemberExpressions: true }] });
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: [] });
+      expect(await evaluateResult(code.replace(`v => ${call}`, replacement))).toEqual({
+        error: `ReferenceError: Cannot access '${binding}' before initialization`,
+      });
+    });
+
+    it("reports a wrapper in the same switch case as its callee", async () => {
+      await checkRewrite({
+        code: dedent`
+          function pick(n: number) {
+            switch (n) {
+              case 1:
+                const f = (v: number) => v * 2;
+                return [1, 3].map(v => f(v));
+              default:
+                return [];
+            }
+          }
+          export const result = pick(1);
         `,
         errors: ["generic"],
       });
