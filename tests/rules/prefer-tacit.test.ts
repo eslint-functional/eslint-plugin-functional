@@ -1184,6 +1184,23 @@ describe(name, () => {
       },
     );
 
+    const checkKeptType = async ({
+      declarations,
+      wrapped,
+      rewritten,
+      type,
+    }: Readonly<Record<"declarations" | "wrapped" | "rewritten" | "type", string>>) => {
+      const program = (expression: string) => dedent`
+        ${declarations}
+        ${equalType}
+        export const result = ${expression};
+        export const same: Equal<typeof result, ${type}> = true;
+      `;
+      await valid(program(wrapped));
+      checkTypes(program(wrapped));
+      expect(getTypeDiagnostics(program(rewritten)).map(({ code }) => code)).toEqual([2322]);
+    };
+
     it.each([
       [
         "a type parameter missing from the parameters",
@@ -1257,10 +1274,10 @@ describe(name, () => {
       ],
       [
         "a spread before the callback",
-        'declare function f<T>(value: T): T; const args: [string, number] = ["", 0]; declare function keep<F extends (value: number) => number>(a: string, b: number, ...fns: F[]): F[];',
+        "declare function f<T>(value: T): T; type Unary = (value: number) => number; declare const args: [string, Unary]; declare function keep<F extends Unary>(a: string, b: Unary, fn: F): { fn: F };",
         "keep(...args, value => f(value))",
         "keep(...args, f)",
-        "((value: number) => number)[]",
+        "{ fn: (value: number) => number }",
       ],
       [
         "an overload that only the callee matches",
@@ -1269,16 +1286,22 @@ describe(name, () => {
         "take(f)",
         "2",
       ],
+      [
+        "a callback type that declares its own type parameter",
+        "declare function f<T>(value: T): T; declare function use<T>(fn: <X extends T>(value: X) => X, value: T): T;",
+        'use(value => f(value), "a")',
+        'use(f, "a")',
+        "string",
+      ],
+      [
+        "a union of callback types",
+        "declare function f<T>(value: T): T; declare function use<T>(fn: ((value: number) => T) | ((value: number) => boolean)): T;",
+        "use(value => f(value))",
+        "use(f)",
+        "number",
+      ],
     ])("keeps a generic callee wrapped with %s", async (_, declarations, wrapped, rewritten, type) => {
-      const program = (expression: string) => dedent`
-        ${declarations}
-        ${equalType}
-        export const result = ${expression};
-        export const same: Equal<typeof result, ${type}> = true;
-      `;
-      await valid(program(wrapped));
-      checkTypes(program(wrapped));
-      expect(getTypeDiagnostics(program(rewritten)).map(({ code }) => code)).toEqual([2322]);
+      await checkKeptType({ declarations, wrapped, rewritten, type });
     });
 
     it("keeps a generic callee wrapped when its properties conflict with the callback type", async () => {
@@ -1291,6 +1314,61 @@ describe(name, () => {
       await valid(program("value => f(value)"));
       checkTypes(program("value => f(value)"));
       expect(getTypeDiagnostics(program("f")).map(({ code }) => code)).toEqual([2345]);
+    });
+
+    it.each([
+      [
+        "the callee's properties select another overload",
+        "function f(value: number) { return value; } f.tag = true; declare function use(fn: ((value: number) => number) & { tag: boolean }): 1; declare function use(fn: (value: number) => number): 2;",
+        "use(value => f(value))",
+        "use(f)",
+        "2",
+      ],
+      [
+        "a satisfies type narrows the wrapper's parameter",
+        "function f(value: number | string) { return value.toString(); }",
+        "(value => f(value)) satisfies (value: number) => string",
+        "f satisfies (value: number) => string",
+        "(value: number) => string",
+      ],
+      [
+        "the consumer infers the wrapper's narrower parameter",
+        "function f(value: number | string) { return value.toString(); } declare function keep<F extends (value: number) => string>(fn: F): { fn: F };",
+        "keep(value => f(value))",
+        "keep(f)",
+        "{ fn: (value: number) => string }",
+      ],
+    ])("keeps a wrapper when %s", async (_, declarations, wrapped, rewritten, type) => {
+      await checkKeptType({ declarations, wrapped, rewritten, type });
+    });
+
+    it("keeps a script's function declaration, which is also a global property", async () => {
+      const code = dedent`
+        declare const exports: { result: number };
+        function f(value: number) { return value; }
+        function wrap(value: number) { return f(value); }
+        exports.result = globalThis.wrap(1);
+      `;
+      await valid(code);
+      expect(await evaluateResult(code)).toEqual({ ok: true, value: 1 });
+      expect(
+        await evaluateResult(code.replace("function wrap(value: number) { return f(value); }", "const wrap = f;")),
+      ).toEqual({ error: "TypeError: globalThis.wrap is not a function" });
+    });
+
+    it("keeps a generic callee passed to an overloaded consumer", async () => {
+      await valid(dedent`
+        function f<T>(value: T): T { return value; }
+        export const result = [0, 1].filter(value => f(value));
+      `);
+    });
+
+    it("keeps a generic callee whose type argument is wider than the wrapper's parameter", async () => {
+      await valid(dedent`
+        declare function f<T>(value: T, values: readonly T[]): T;
+        declare function use<B>(fn: (value: 1, values: readonly number[]) => B): B;
+        export const result = use((value, values) => f(value, values));
+      `);
     });
 
     it("keeps wrappers that change the inferred callback type", async () => {

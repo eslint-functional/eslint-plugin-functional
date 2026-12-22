@@ -447,19 +447,47 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
   return checker.isTypeAssignableTo(getTypeOfNode(callee, context), type);
 };
 
+const isNonCallable = (type: Type): boolean =>
+  typescript !== undefined &&
+  ((type.flags & (typescript.TypeFlags.Undefined | typescript.TypeFlags.Null)) !== 0 ||
+    ((type.flags & typescript.TypeFlags.Object) !== 0 &&
+      type.getProperties().length > 0 &&
+      type.getCallSignatures().length === 0 &&
+      type.getConstructSignatures().length === 0));
+
 const isPlainCallbackType = (type: Type): boolean => {
   if (typescript === undefined) {
     return false;
   }
 
-  const { TypeFlags } = typescript;
-  return (type.isUnion() ? type.types : [type]).every(
-    (part) =>
-      (part.flags & (TypeFlags.Undefined | TypeFlags.Null)) !== 0 ||
-      ((part.flags & TypeFlags.Object) !== 0 &&
-        part.getCallSignatures().length === 1 &&
-        part.getConstructSignatures().length === 0 &&
-        part.getProperties().length === 0),
+  const callbacks = (type.isUnion() ? type.types : [type]).filter((part) => !isNonCallable(part));
+  const [callback] = callbacks;
+  const signatures = callback?.getCallSignatures() ?? [];
+  return (
+    callback !== undefined &&
+    callbacks.length === 1 &&
+    (callback.flags & typescript.TypeFlags.Object) !== 0 &&
+    signatures.length === 1 &&
+    signatures.every((signature) => signature.getTypeParameters() === undefined) &&
+    callback.getConstructSignatures().length === 0 &&
+    callback.getProperties().length === 0
+  );
+};
+
+const isPlainCallbackArgument = (wrapper: ESFunction, context: Context): boolean => {
+  const site = getCallbackSite(wrapper, context);
+  if (site === undefined) {
+    return false;
+  }
+
+  const { call, argumentIndex, signatures } = site;
+  const checker = getParserServices(context).program.getTypeChecker();
+  return (
+    signatures.length > 0 &&
+    signatures.every((signature) => {
+      const parameter = signature.getParameters()[argumentIndex];
+      return parameter !== undefined && isPlainCallbackType(checker.getTypeOfSymbolAtLocation(parameter, call));
+    })
   );
 };
 
@@ -475,18 +503,15 @@ const preservesInferredTypeArguments = (
 
   const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
   const checker = program.getTypeChecker();
-  const { node: wrapper, call: consumerCall, argumentIndex, signatures } = site;
+  const { node: wrapper, call: consumerCall, signatures } = site;
   const call = esTreeNodeToTSNodeMap.get(caller);
-  const [consumer] = signatures;
-  const callbackParameter = consumer?.getParameters()[argumentIndex];
   const consumerResult = checker.getResolvedSignature(consumerCall)?.getReturnType();
   if (
     !typescript.isCallExpression(call) ||
     (wrapper.flags & typescript.NodeFlags.JavaScriptFile) !== 0 ||
     wrapper.parameters.some(({ type }) => type !== undefined) ||
     signatures.length !== 1 ||
-    callbackParameter === undefined ||
-    !isPlainCallbackType(checker.getTypeOfSymbolAtLocation(callbackParameter, consumerCall)) ||
+    !isPlainCallbackArgument(node, context) ||
     consumerResult === undefined ||
     consumerResult.getCallSignatures().length > 0 ||
     consumerResult.getConstructSignatures().length > 0
@@ -523,6 +548,7 @@ const canForwardCall = (
   const [signature] = signatures;
   if (
     type.isUnion() ||
+    type.getProperties().length > 0 ||
     type.getConstructSignatures().length > 0 ||
     signatures.length !== 1 ||
     signature === undefined ||
@@ -580,8 +606,9 @@ const canForwardCall = (
 
 const canReplaceDeclaration = (node: TSESTree.FunctionDeclaration, context: Context): boolean => {
   const [variable] = context.sourceCode.getDeclaredVariables(node);
+  const sourceFile = getParserServices(context).esTreeNodeToTSNodeMap.get(node).getSourceFile();
   return (
-    (node.parent?.type === TSESTree.AST_NODE_TYPES.Program ||
+    ((node.parent?.type === TSESTree.AST_NODE_TYPES.Program && typescript?.isExternalModule(sourceFile) === true) ||
       node.parent?.type === TSESTree.AST_NODE_TYPES.BlockStatement) &&
     variable?.defs.length === 1 &&
     variable.references.every(
@@ -636,7 +663,7 @@ const preservesWrapperType = (
     wrapperPredicate?.type === targetPredicate?.type &&
     wrapperPredicate?.parameterIndex === targetPredicate?.parameterIndex &&
     wrapper.getParameters().every((parameter, index) => {
-      if (tsWrapper.parameters[index]?.type === undefined) {
+      if (tsWrapper.parameters[index]?.type === undefined && isPlainCallbackArgument(node, context)) {
         return true;
       }
 
