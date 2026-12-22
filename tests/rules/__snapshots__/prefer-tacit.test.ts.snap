@@ -327,6 +327,558 @@ export const result = mapO((x: string) => count(x))("10");",
 }
 `;
 
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: a const alias 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 34,
+      "endColumn": 51,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              188,
+              205,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const g = <T>(value: T): T => value; const f = g;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1, 2].map(value => f(value));
+export const same: Equal<typeof result, number[]> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 34,
+          "endColumn": 51,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  188,
+                  205,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const g = <T>(value: T): T => value; const f = g;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1, 2].map(value => f(value));
+export const same: Equal<typeof result, number[]> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: a constrained literal 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 49,
+      "endColumn": 66,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              205,
+              222,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const f = <T extends string>(value: T): T => value;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = (["a", "b"] as const).map(value => f(value));
+export const same: Equal<typeof result, ("a" | "b")[]> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 49,
+          "endColumn": 66,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  205,
+                  222,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const f = <T extends string>(value: T): T => value;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = (["a", "b"] as const).map(value => f(value));
+export const same: Equal<typeof result, ("a" | "b")[]> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: a constructor 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 31,
+      "endColumn": 48,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              261,
+              278,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const f = <T>(value: T): T => value; class Box<B> { value: B; constructor(fn: (value: number) => B) { this.value = fn(1); } }
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = new Box(value => f(value)).value;
+export const same: Equal<typeof result, number> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 31,
+          "endColumn": 48,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  261,
+                  278,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const f = <T>(value: T): T => value; class Box<B> { value: B; constructor(fn: (value: number) => B) { this.value = fn(1); } }
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = new Box(value => f(value)).value;
+export const same: Equal<typeof result, number> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: a matching return annotation 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 31,
+      "endColumn": 58,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              172,
+              199,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const f = <T>(value: T): T => value;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1].map((value): number => f(value));
+export const same: Equal<typeof result, number[]> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 31,
+          "endColumn": 58,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  172,
+                  199,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const f = <T>(value: T): T => value;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1].map((value): number => f(value));
+export const same: Equal<typeof result, number[]> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: a nullable callback type 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 47,
+      "endColumn": 64,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              188,
+              205,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const f = <T>(value: T): T => value;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = Promise.resolve(1).then(value => f(value));
+export const same: Equal<typeof result, Promise<number>> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 47,
+          "endColumn": 64,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  188,
+                  205,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const f = <T>(value: T): T => value;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = Promise.resolve(1).then(value => f(value));
+export const same: Equal<typeof result, Promise<number>> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: a wrapped result 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 34,
+      "endColumn": 51,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              178,
+              195,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const f = <T>(value: T) => ({ value });
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1, 2].map(value => f(value));
+export const same: Equal<typeof result, { value: number }[]> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 34,
+          "endColumn": 51,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  178,
+                  195,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const f = <T>(value: T) => ({ value });
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1, 2].map(value => f(value));
+export const same: Equal<typeof result, { value: number }[]> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: an identity function 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 34,
+      "endColumn": 51,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              183,
+              200,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "function f<T>(value: T): T { return value; }
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1, 2].map(value => f(value));
+export const same: Equal<typeof result, number[]> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 34,
+          "endColumn": 51,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  183,
+                  200,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "function f<T>(value: T): T { return value; }
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = [1, 2].map(value => f(value));
+export const same: Equal<typeof result, number[]> = true;",
+    },
+  ],
+}
+`;
+
+exports[`prefer-tacit > typescript > reports a generic callee whose arguments fix its type parameters: several type parameters 1`] = `
+{
+  "fixed": false,
+  "messages": [
+    {
+      "column": 33,
+      "endColumn": 50,
+      "endLine": 3,
+      "line": 3,
+      "message": "Potentially unnecessary function wrapper.",
+      "messageId": "generic",
+      "ruleId": "prefer-tacit",
+      "severity": 2,
+      "suggestions": [
+        {
+          "desc": "Remove unnecessary function wrapper.",
+          "fix": {
+            "range": [
+              194,
+              211,
+            ],
+            "text": "f",
+          },
+          "messageId": "genericSuggestion",
+        },
+      ],
+    },
+  ],
+  "output": "const f = <A, B>(a: A, b: B): readonly [A, B] => [a, b];
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = ["x"].map((a, b) => f(a, b));
+export const same: Equal<typeof result, (readonly [string, number])[]> = true;",
+  "steps": [
+    {
+      "fixed": false,
+      "messages": [
+        {
+          "column": 33,
+          "endColumn": 50,
+          "endLine": 3,
+          "line": 3,
+          "message": "Potentially unnecessary function wrapper.",
+          "messageId": "generic",
+          "ruleId": "rule-to-test/prefer-tacit",
+          "severity": 2,
+          "suggestions": [
+            {
+              "desc": "Remove unnecessary function wrapper.",
+              "fix": {
+                "range": [
+                  194,
+                  211,
+                ],
+                "text": "f",
+              },
+              "messageId": "genericSuggestion",
+            },
+          ],
+        },
+      ],
+      "output": "const f = <A, B>(a: A, b: B): readonly [A, B] => [a, b];
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export const result = ["x"].map((a, b) => f(a, b));
+export const same: Equal<typeof result, (readonly [string, number])[]> = true;",
+    },
+  ],
+}
+`;
+
 exports[`prefer-tacit > typescript > reports a listener passed to addEventListener when overloads agree on its arity 1`] = `
 {
   "fixed": false,

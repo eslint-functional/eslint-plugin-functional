@@ -54,9 +54,17 @@ callee with optional, default, or rest parameters, or one that reads `arguments`
 is assignable to the selected callback type. Array callbacks such as `map` still use the
 stricter checks because they can pass an index and the array in addition to the element.
 
-The rule skips generic callees that need type argument inference, callees with union
-types or construct signatures, and wrappers whose parameter or return annotations differ
-from the forwarded signature.
+The rule skips callees with union types or construct signatures, and wrappers whose
+parameter or return annotations differ from the forwarded signature.
+
+The rule reports a generic callee called without type arguments only when the rewrite
+infers the same types. Each type parameter must be the whole type of a forwarded parameter,
+as in `<T>(value: T) => T`. The wrapper must be in a TypeScript file, have no parameter
+annotations, and be passed directly, with no spread before it, to a call or constructor
+that has one signature and does not return a function. The matching parameter must be
+declared as a plain function type, optionally with `null` or `undefined`. For example, the
+rule skips `<T>(values: readonly T[]) => T`, `<T>(value: string) => T`, and callbacks passed
+to the overloaded `filter` and `reduce` methods.
 
 A function declaration wrapper can be rewritten to a `const` at program or block scope
 when it is non-exported, has no earlier references or writes, and has no references inside later

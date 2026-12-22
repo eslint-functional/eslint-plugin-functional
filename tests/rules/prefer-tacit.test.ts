@@ -21,6 +21,9 @@ import { name, rule } from "#/rules/prefer-tacit";
 
 import { typescriptConfig } from "../utils/configs";
 
+const equalType =
+  "type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;";
+
 type Outcome = { readonly ok: true; readonly value: unknown } | { readonly error: string };
 
 const resolveResult = async (value: unknown): Promise<unknown> => {
@@ -1115,6 +1118,179 @@ describe(name, () => {
         const values = ['a'].map((value): string => decode(value));
         export const result = values[0].toUpperCase();
       `);
+    });
+
+    it.each([
+      [
+        "an identity function",
+        "function f<T>(value: T): T { return value; }",
+        "[1, 2].map(value => f(value))",
+        "number[]",
+      ],
+      [
+        "a const alias",
+        "const g = <T>(value: T): T => value; const f = g;",
+        "[1, 2].map(value => f(value))",
+        "number[]",
+      ],
+      [
+        "a matching return annotation",
+        "const f = <T>(value: T): T => value;",
+        "[1].map((value): number => f(value))",
+        "number[]",
+      ],
+      [
+        "a wrapped result",
+        "const f = <T>(value: T) => ({ value });",
+        "[1, 2].map(value => f(value))",
+        "{ value: number }[]",
+      ],
+      [
+        "a constrained literal",
+        "const f = <T extends string>(value: T): T => value;",
+        '(["a", "b"] as const).map(value => f(value))',
+        '("a" | "b")[]',
+      ],
+      [
+        "several type parameters",
+        "const f = <A, B>(a: A, b: B): readonly [A, B] => [a, b];",
+        '["x"].map((a, b) => f(a, b))',
+        "(readonly [string, number])[]",
+      ],
+      [
+        "a nullable callback type",
+        "const f = <T>(value: T): T => value;",
+        "Promise.resolve(1).then(value => f(value))",
+        "Promise<number>",
+      ],
+      [
+        "a constructor",
+        "const f = <T>(value: T): T => value; class Box<B> { value: B; constructor(fn: (value: number) => B) { this.value = fn(1); } }",
+        "new Box(value => f(value)).value",
+        "number",
+      ],
+    ])(
+      "reports a generic callee whose arguments fix its type parameters: %s",
+      async (_, declarations, expression, type) => {
+        await checkRewrite({
+          code: dedent`
+            ${declarations}
+            ${equalType}
+            export const result = ${expression};
+            export const same: Equal<typeof result, ${type}> = true;
+          `,
+          errors: ["generic"],
+        });
+      },
+    );
+
+    it.each([
+      [
+        "a type parameter missing from the parameters",
+        "declare function f<T, U>(value: T): [T, U];",
+        "[1].map((value): [number, string] => f(value))",
+        "[1].map(f)",
+        "[number, string][]",
+      ],
+      [
+        "a wider return annotation",
+        "declare function f<T>(value: T): T;",
+        "[1].map((value): number | string => f(value))",
+        "[1].map(f)",
+        "(number | string)[]",
+      ],
+      [
+        "a wider parameter annotation",
+        "declare function f<T>(value: T): T;",
+        "[1].map((value: number | string) => f(value))",
+        "[1].map(f)",
+        "(number | string)[]",
+      ],
+      [
+        "a standalone wrapper",
+        "declare function f<T>(value: T): T;",
+        "(value: number) => f(value)",
+        "f",
+        "(value: number) => number",
+      ],
+      [
+        "a consumer that returns a function",
+        "declare function f<T>(value: T): T; declare function lift<A, B>(fn: (value: A) => B): (value: A) => B;",
+        "lift(value => f(value))",
+        "lift(f)",
+        "(value: unknown) => unknown",
+      ],
+      [
+        "a consumer that infers the callback's own type",
+        "declare function f<T>(value: T): T; declare function keep<F extends (value: number) => number>(fn: F): { fn: F };",
+        "keep(value => f(value))",
+        "keep(f)",
+        "{ fn: (value: number) => number }",
+      ],
+      [
+        "a consumer that infers the callback's own type from a union",
+        "declare function f<T>(value: T): T; declare function keep<F extends (value: number) => number>(fn: F | string): { fn: F };",
+        "keep(value => f(value))",
+        "keep(f)",
+        "{ fn: (value: number) => number }",
+      ],
+      [
+        "a consumer that infers the callback's own type from a rest parameter",
+        "declare function f<T>(value: T): T; declare function keep<F extends (value: number) => number>(...fns: F[]): { fn: F };",
+        "keep(value => f(value))",
+        "keep(f)",
+        "{ fn: (value: number) => number }",
+      ],
+      [
+        "a consumer that returns a constructor",
+        "declare function f<T>(value: T): T; declare function lift<A, B>(fn: (value: A) => B): new (value: A) => B;",
+        "lift(value => f(value))",
+        "lift(f)",
+        "new (value: unknown) => unknown",
+      ],
+      [
+        "a consumer that infers the callback's own type from an intersection",
+        "declare function f<T>(value: T): T; declare function keep<F extends (value: number) => number>(fn: F & ((value: number) => number)): { fn: F };",
+        "keep(value => f(value))",
+        "keep(f)",
+        "{ fn: (value: number) => number }",
+      ],
+      [
+        "a spread before the callback",
+        'declare function f<T>(value: T): T; const args: [string, number] = ["", 0]; declare function keep<F extends (value: number) => number>(a: string, b: number, ...fns: F[]): F[];',
+        "keep(...args, value => f(value))",
+        "keep(...args, f)",
+        "((value: number) => number)[]",
+      ],
+      [
+        "an overload that only the callee matches",
+        "declare function f<T>(value: T): T; declare namespace f { const tag: true; } declare function take(fn: ((value: number) => number) & { tag: true }): 1; declare function take(fn: (value: number) => number): 2;",
+        "take(value => f(value))",
+        "take(f)",
+        "2",
+      ],
+    ])("keeps a generic callee wrapped with %s", async (_, declarations, wrapped, rewritten, type) => {
+      const program = (expression: string) => dedent`
+        ${declarations}
+        ${equalType}
+        export const result = ${expression};
+        export const same: Equal<typeof result, ${type}> = true;
+      `;
+      await valid(program(wrapped));
+      checkTypes(program(wrapped));
+      expect(getTypeDiagnostics(program(rewritten)).map(({ code }) => code)).toEqual([2322]);
+    });
+
+    it("keeps a generic callee wrapped when its properties conflict with the callback type", async () => {
+      const program = (callback: string) => dedent`
+        declare function f<T>(value: T): T;
+        declare namespace f { const tag: number; }
+        declare function take(fn: ((value: number) => number) & { tag?: string }): number;
+        export const result = take(${callback});
+      `;
+      await valid(program("value => f(value)"));
+      checkTypes(program("value => f(value)"));
+      expect(getTypeDiagnostics(program("f")).map(({ code }) => code)).toEqual([2345]);
     });
 
     it("keeps wrappers that change the inferred callback type", async () => {

@@ -8,7 +8,7 @@ import type {
   RuleFix,
   RuleFixer,
 } from "@typescript-eslint/utils/ts-eslint";
-import type { ParameterDeclaration, Node as TSNode, Symbol as TSSymbol, Type } from "typescript";
+import type { ParameterDeclaration, Signature, Node as TSNode, Symbol as TSSymbol, Type } from "typescript";
 
 import tsApiUtils from "#/conditional-imports/ts-api-utils";
 import typescript from "#/conditional-imports/typescript";
@@ -367,25 +367,43 @@ const getFixedCallbackSignature = (type: Type, arity: number) => {
     : undefined;
 };
 
-const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Identifier, context: Context) => {
+const getCallbackSite = (wrapper: ESFunction, context: Context) => {
   if (typescript === undefined) {
     return undefined;
   }
 
-  const { esTreeNodeToTSNodeMap, tsNodeToESTreeNodeMap, program } = getParserServices(context);
+  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
   const node = esTreeNodeToTSNodeMap.get(wrapper);
   if (!typescript.isArrowFunction(node) && !typescript.isFunctionExpression(node)) {
     return undefined;
   }
 
   const call = node.parent;
-  if (
-    (!typescript.isCallExpression(call) && !typescript.isNewExpression(call)) ||
-    call.arguments?.includes(node) !== true
-  ) {
+  if (!typescript.isCallExpression(call) && !typescript.isNewExpression(call)) {
     return undefined;
   }
 
+  const argumentIndex = call.arguments?.indexOf(node) ?? -1;
+  if (argumentIndex === -1 || call.arguments?.slice(0, argumentIndex).some(typescript.isSpreadElement) === true) {
+    return undefined;
+  }
+
+  const checker = program.getTypeChecker();
+  const consumer = checker.getTypeAtLocation(call.expression);
+  const signatures = typescript.isNewExpression(call)
+    ? consumer.getConstructSignatures()
+    : (typescript.isCallChain(call) ? checker.getNonNullableType(consumer) : consumer).getCallSignatures();
+  return { node, call, argumentIndex, signatures };
+};
+
+const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Identifier, context: Context) => {
+  const site = getCallbackSite(wrapper, context);
+  if (typescript === undefined || site === undefined) {
+    return undefined;
+  }
+
+  const { tsNodeToESTreeNodeMap, program } = getParserServices(context);
+  const { node, call, argumentIndex, signatures } = site;
   const { expression } = call;
   const isMember =
     typescript.isPropertyAccessExpression(expression) || typescript.isElementAccessExpression(expression);
@@ -398,15 +416,10 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
   }
 
   const checker = program.getTypeChecker();
-  const consumer = checker.getTypeAtLocation(call.expression);
-  const signaturesOfConsumer = typescript.isNewExpression(call)
-    ? consumer.getConstructSignatures()
-    : (typescript.isCallChain(call) ? checker.getNonNullableType(consumer) : consumer).getCallSignatures();
   const consumerDeclaration = checker.getResolvedSignature(call)?.getDeclaration();
-  const argumentIndex = call.arguments.indexOf(node);
   if (
-    signaturesOfConsumer.length === 0 ||
-    !signaturesOfConsumer.every((signature) => {
+    signatures.length === 0 ||
+    !signatures.every((signature) => {
       const parameter = signature.getParameters()[argumentIndex];
       return (
         parameter !== undefined &&
@@ -434,11 +447,75 @@ const isAssignableToDeclaredCallback = (wrapper: ESFunction, callee: TSESTree.Id
   return checker.isTypeAssignableTo(getTypeOfNode(callee, context), type);
 };
 
+const isPlainCallbackType = (type: Type): boolean => {
+  if (typescript === undefined) {
+    return false;
+  }
+
+  const { TypeFlags } = typescript;
+  return (type.isUnion() ? type.types : [type]).every(
+    (part) =>
+      (part.flags & (TypeFlags.Undefined | TypeFlags.Null)) !== 0 ||
+      ((part.flags & TypeFlags.Object) !== 0 &&
+        part.getCallSignatures().length === 1 &&
+        part.getConstructSignatures().length === 0 &&
+        part.getProperties().length === 0),
+  );
+};
+
+const preservesInferredTypeArguments = (
+  node: ESFunction,
+  caller: TSESTree.CallExpression,
+  context: Context,
+): boolean => {
+  const site = getCallbackSite(node, context);
+  if (typescript === undefined || site === undefined || !isIdentifier(caller.callee)) {
+    return false;
+  }
+
+  const { esTreeNodeToTSNodeMap, program } = getParserServices(context);
+  const checker = program.getTypeChecker();
+  const { node: wrapper, call: consumerCall, argumentIndex, signatures } = site;
+  const call = esTreeNodeToTSNodeMap.get(caller);
+  const [consumer] = signatures;
+  const callbackParameter = consumer?.getParameters()[argumentIndex];
+  const consumerResult = checker.getResolvedSignature(consumerCall)?.getReturnType();
+  if (
+    !typescript.isCallExpression(call) ||
+    (wrapper.flags & typescript.NodeFlags.JavaScriptFile) !== 0 ||
+    wrapper.parameters.some(({ type }) => type !== undefined) ||
+    signatures.length !== 1 ||
+    callbackParameter === undefined ||
+    !isPlainCallbackType(checker.getTypeOfSymbolAtLocation(callbackParameter, consumerCall)) ||
+    consumerResult === undefined ||
+    consumerResult.getCallSignatures().length > 0 ||
+    consumerResult.getConstructSignatures().length > 0
+  ) {
+    return false;
+  }
+
+  const getParameterTypes = (signature: Signature | undefined) =>
+    signature?.getParameters().map((parameter) => checker.getTypeOfSymbolAtLocation(parameter, call.expression)) ?? [];
+  const [signature] = getTypeOfNode(caller.callee, context).getCallSignatures();
+  const declaredTypes = getParameterTypes(signature);
+  const resolvedTypes = getParameterTypes(checker.getResolvedSignature(call));
+  return (
+    signature
+      ?.getTypeParameters()
+      ?.every((typeParameter) =>
+        wrapper.parameters.some(
+          (parameter, index) =>
+            declaredTypes[index] === typeParameter && resolvedTypes[index] === checker.getTypeAtLocation(parameter),
+        ),
+      ) === true
+  );
+};
+
 const canForwardCall = (
   callee: TSESTree.Identifier | TSESTree.MemberExpression,
   wrapper: ESFunction,
   arity: number | undefined,
-  hasExplicitTypeArguments: boolean,
+  allowsTypeParameters: boolean,
   context: Context,
 ): boolean => {
   const type = getTypeOfNode(callee, context);
@@ -449,7 +526,7 @@ const canForwardCall = (
     type.getConstructSignatures().length > 0 ||
     signatures.length !== 1 ||
     signature === undefined ||
-    (!hasExplicitTypeArguments && (signature.getTypeParameters()?.length ?? 0) !== 0) ||
+    (!allowsTypeParameters && (signature.getTypeParameters()?.length ?? 0) !== 0) ||
     (arity !== undefined &&
       (signature.getParameters().length !== arity ||
         !signature.getDeclaration()?.parameters.every(isRequiredParameter)))
@@ -491,7 +568,7 @@ const canForwardCall = (
 
   const initializer = getConstDefinition(callee, wrapper, context)?.node.init;
   if (initializer !== null && initializer !== undefined && isIdentifier(initializer)) {
-    return canForwardCall(initializer, wrapper, arity, hasExplicitTypeArguments, context);
+    return canForwardCall(initializer, wrapper, arity, allowsTypeParameters, context);
   }
 
   return (
@@ -670,7 +747,7 @@ function getCallDescriptors(
         caller.callee,
         node,
         declaredCallback === undefined ? caller.arguments.length : undefined,
-        caller.typeArguments !== undefined,
+        caller.typeArguments !== undefined || preservesInferredTypeArguments(node, caller, context),
         context,
       ) &&
       !removesSuppression(node, caller.callee, context) &&
