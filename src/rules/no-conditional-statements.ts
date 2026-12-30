@@ -4,15 +4,20 @@ import type { RuleContext } from "@typescript-eslint/utils/ts-eslint";
 import { deepmerge } from "deepmerge-ts";
 import type { Type } from "typescript";
 
-import tsApiUtils from "#/conditional-imports/ts-api-utils";
 import { type IgnoreCodePatternOption, ignoreCodePatternOptionSchema, shouldIgnorePattern } from "#/options";
 import { ruleNameScope } from "#/utils/misc";
 import { type NamedCreateRuleCustomMeta, type Rule, type RuleResult, createRule, getTypeOfNode } from "#/utils/rule";
 import {
+  getEnclosingLabels,
+  getIsUnconditionallyTerminal,
+  hasBreakExitingIfBranch,
+  hasBreakExitingSwitch,
+  hasBreakTargetingLabel,
+} from "#/utils/terminal-statements";
+import {
   isBlockStatement,
   isBreakStatement,
   isContinueStatement,
-  isExpressionStatement,
   isIfStatement,
   isLabeledStatement,
   isReturnStatement,
@@ -108,30 +113,28 @@ function incompleteBranchViolation(
 }
 
 /**
- * Get a function that tests if the given statement is never returning.
+ * Get a function that tests if the given statement is a returning branch.
  */
-function getIsNeverExpressions(context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>) {
-  return (statement: TSESTree.Statement) => {
-    if (isExpressionStatement(statement)) {
-      const expressionStatementType = getTypeOfNode(statement.expression, context);
-      return expressionStatementType !== null && tsApiUtils?.isIntrinsicNeverType(expressionStatementType) === true;
-    }
-    return false;
-  };
-}
+function getIsReturningBranch(
+  context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
+  isDirectTerminal: (statement: TSESTree.Statement) => boolean,
+) {
+  const isUnconditionallyTerminal = getIsUnconditionallyTerminal(context);
 
-/**
- * Is the given statement, when inside an if statement, a returning branch?
- */
-function isIfReturningBranch(statement: TSESTree.Statement) {
-  return (
-    // Another instance of this rule will check nested if statements.
-    isIfStatement(statement) ||
-    isReturnStatement(statement) ||
-    isThrowStatement(statement) ||
-    isBreakStatement(statement) ||
-    isContinueStatement(statement)
-  );
+  const isReturningBranch = (statement: TSESTree.Statement): boolean => {
+    if (isDirectTerminal(statement)) {
+      return true;
+    }
+    if (isBlockStatement(statement)) {
+      return statement.body.some(isReturningBranch);
+    }
+    if (isLabeledStatement(statement)) {
+      return !hasBreakTargetingLabel(statement, isUnconditionallyTerminal) && isReturningBranch(statement.body);
+    }
+    return isUnconditionallyTerminal(statement);
+  };
+
+  return isReturningBranch;
 }
 
 /**
@@ -142,34 +145,23 @@ function getIfBranchViolations(
   node: TSESTree.IfStatement,
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
 ): RuleResult<keyof typeof errorMessages, RawOptions>["descriptors"] {
+  const isReturningBranch = getIsReturningBranch(
+    context,
+    (statement) =>
+      // Another instance of this rule will check nested if statements.
+      isIfStatement(statement) ||
+      isReturnStatement(statement) ||
+      isThrowStatement(statement) ||
+      isBreakStatement(statement) ||
+      isContinueStatement(statement),
+  );
+
+  const isUnconditionallyTerminal = getIsUnconditionallyTerminal(context);
   const branches = [node.consequent, node.alternate];
   const violations = branches.filter<NonNullable<(typeof branches)[0]>>(
-    (branch): branch is NonNullable<typeof branch> => {
-      if (branch === null || isIfReturningBranch(branch)) {
-        return false;
-      }
-
-      if (isExpressionStatement(branch)) {
-        const expressionStatementType = getTypeOfNode(branch.expression, context);
-
-        if (expressionStatementType !== null && tsApiUtils?.isIntrinsicNeverType(expressionStatementType) === true) {
-          return false;
-        }
-      }
-
-      if (isBlockStatement(branch)) {
-        if (branch.body.some(isIfReturningBranch)) {
-          return false;
-        }
-
-        const isNeverExpressions = getIsNeverExpressions(context);
-        if (branch.body.some(isNeverExpressions)) {
-          return false;
-        }
-      }
-
-      return true;
-    },
+    (branch): branch is NonNullable<typeof branch> =>
+      branch !== null &&
+      (!isReturningBranch(branch) || hasBreakExitingIfBranch(node, branch, isUnconditionallyTerminal)),
   );
 
   return violations.flatMap(incompleteBranchViolation);
@@ -183,48 +175,30 @@ function getSwitchViolations(
   node: TSESTree.SwitchStatement,
   context: Readonly<RuleContext<keyof typeof errorMessages, RawOptions>>,
 ): RuleResult<keyof typeof errorMessages, RawOptions>["descriptors"] {
-  const isNeverExpressions = getIsNeverExpressions(context);
-
   const label = isLabeledStatement(node.parent) ? node.parent.label.name : null;
-
-  const violations = node.cases.filter((branch) => {
-    if (branch.consequent.length === 0) {
-      return false;
-    }
-    if (branch.consequent.some(isSwitchReturningBranch)) {
-      return false;
-    }
-
-    if (branch.consequent.every(isBlockStatement)) {
-      const lastBlock = branch.consequent.at(-1);
-
-      if (lastBlock.body.some(isSwitchReturningBranch)) {
-        return false;
-      }
-
-      if (lastBlock.body.some(isNeverExpressions)) {
-        return false;
-      }
-    }
-
-    return !branch.consequent.some(isNeverExpressions);
-  });
-
-  return violations.flatMap(incompleteBranchViolation);
-
-  /**
-   * Is the given statement, when inside a switch statement, a returning branch?
-   */
-  function isSwitchReturningBranch(statement: TSESTree.Statement) {
-    return (
+  const isReturningBranch = getIsReturningBranch(
+    context,
+    (statement) =>
       // Another instance of this rule will check nested switch statements.
       isSwitchStatement(statement) ||
       isReturnStatement(statement) ||
       isThrowStatement(statement) ||
       (isBreakStatement(statement) && statement.label !== null && statement.label.name !== label) ||
-      isContinueStatement(statement)
-    );
-  }
+      isContinueStatement(statement),
+  );
+
+  // A labeled break with the switch's own label jumps to just after the switch.
+  const switchLabels = getEnclosingLabels(node);
+  const isUnconditionallyTerminal = getIsUnconditionallyTerminal(context);
+
+  const violations = node.cases.filter(
+    (branch) =>
+      branch.consequent.length > 0 &&
+      (!branch.consequent.some(isReturningBranch) ||
+        hasBreakExitingSwitch(branch.consequent, switchLabels, isUnconditionallyTerminal)),
+  );
+
+  return violations.flatMap(incompleteBranchViolation);
 }
 
 /**

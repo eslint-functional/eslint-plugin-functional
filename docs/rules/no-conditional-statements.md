@@ -106,6 +106,41 @@ function foo(error, data) {
 }
 ```
 
+A branch is also terminal if it cannot fall through, such as an endless loop or a `try` statement whose every path
+terminates:
+
+```js
+function foo(x) {
+  switch (x) {
+    case "a":
+      return false;
+    default: {
+      while (true) {
+        const result = doSomething();
+        if (result !== undefined) {
+          return result;
+        }
+      }
+    }
+  }
+}
+```
+
+A loop that can be skipped or exited normally is **not** terminal even if its body always returns, and a `break`
+landing just after the enclosing `switch` or labeled `if` disqualifies the branch:
+
+<!-- eslint-skip -->
+
+```js
+function foo(x, cond) {
+  if (cond) {
+    while (x) {
+      return false; // Incomplete branch: `while (x)` can be skipped.
+    }
+  }
+}
+```
+
 #### `"ifExhaustive"`
 
 This will only allow conditional statements to exist if every case is taken into account and each has a return statement
