@@ -35,6 +35,13 @@ export type ObjectConstructorType = Type & {
   };
 };
 
+export type IterationStatement =
+  | TSESTree.DoWhileStatement
+  | TSESTree.ForInStatement
+  | TSESTree.ForOfStatement
+  | TSESTree.ForStatement
+  | TSESTree.WhileStatement;
+
 /*
  * Node type guards.
  */
@@ -92,12 +99,34 @@ export function isContinueStatement(node: TSESTree.Node): node is TSESTree.Conti
   return node.type === AST_NODE_TYPES.ContinueStatement;
 }
 
+export function isDoWhileStatement(node: TSESTree.Node): node is TSESTree.DoWhileStatement {
+  return node.type === AST_NODE_TYPES.DoWhileStatement;
+}
+
 export function isExpressionStatement(node: TSESTree.Node): node is TSESTree.ExpressionStatement {
   return node.type === AST_NODE_TYPES.ExpressionStatement;
 }
 
+export function isForInStatement(node: TSESTree.Node): node is TSESTree.ForInStatement {
+  return node.type === AST_NODE_TYPES.ForInStatement;
+}
+
+export function isForOfStatement(node: TSESTree.Node): node is TSESTree.ForOfStatement {
+  return node.type === AST_NODE_TYPES.ForOfStatement;
+}
+
 export function isForStatement(node: TSESTree.Node): node is TSESTree.ForStatement {
   return node.type === AST_NODE_TYPES.ForStatement;
+}
+
+export function isIterationStatement(node: TSESTree.Node): node is IterationStatement {
+  return (
+    isDoWhileStatement(node) ||
+    isForInStatement(node) ||
+    isForOfStatement(node) ||
+    isForStatement(node) ||
+    isWhileStatement(node)
+  );
 }
 
 export function isFunctionDeclaration(node: TSESTree.Node): node is TSESTree.FunctionDeclaration {
@@ -136,6 +165,10 @@ export function isIfStatement(node: TSESTree.Node): node is TSESTree.IfStatement
 
 export function isLabeledStatement(node: TSESTree.Node): node is TSESTree.LabeledStatement {
   return node.type === AST_NODE_TYPES.LabeledStatement;
+}
+
+export function isLiteral(node: TSESTree.Node): node is TSESTree.Literal {
+  return node.type === AST_NODE_TYPES.Literal;
 }
 
 export function isMemberExpression(node: TSESTree.Node): node is TSESTree.MemberExpression {
@@ -294,6 +327,14 @@ export function isVariableDeclaration(node: TSESTree.Node): node is TSESTree.Var
 
 export function isVariableDeclarator(node: TSESTree.Node): node is TSESTree.VariableDeclarator {
   return node.type === AST_NODE_TYPES.VariableDeclarator;
+}
+
+export function isWhileStatement(node: TSESTree.Node): node is TSESTree.WhileStatement {
+  return node.type === AST_NODE_TYPES.WhileStatement;
+}
+
+export function isWithStatement(node: TSESTree.Node): node is TSESTree.WithStatement {
+  return node.type === AST_NODE_TYPES.WithStatement;
 }
 
 export function isYieldExpression(node: TSESTree.Node): node is TSESTree.YieldExpression {
